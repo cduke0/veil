@@ -1,0 +1,46 @@
+[package]
+name = "veil-setup"
+description = "Veil Setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "VeilSetup"
+path = "src/main.rs"
+
+[dependencies]
+veil-protocol.workspace = true
+veil-inject.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-core.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+flate2 = "1"
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Version info shown in the exe's Properties and by SmartScreen.
+[package.metadata.winresource]
+ProductName = "Veil"
+FileDescription = "Veil Setup"
+CompanyName = "Veil"
+LegalCopyright = "MIT License"
+OriginalFilename = "VeilSetup.exe"
+InternalName = "VeilSetup"

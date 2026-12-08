@@ -1,0 +1,162 @@
+<!doctype html>
+<!--
+  Veil practice sheet. Opened in the user's normal browser so Veil's engine
+  scans it like any other app (Veil ignores its own windows entirely).
+  Everything here is fake. Self-contained: no network, nothing external.
+  Token-shaped values are assembled by the script below so this file never
+  contains a real-looking secret (keeps secret scanners quiet).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Veil practice sheet</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #16161d;
+        --muted: #5b5d70;
+        --line: #e3e3ea;
+        --accent: #5446e0;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #f4f4f7;
+        color: var(--ink);
+        font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        background: rgb(255 255 255 / 0.92);
+        border-bottom: 1px solid var(--line);
+        backdrop-filter: blur(8px);
+      }
+      .wrap { max-width: 780px; margin: 0 auto; padding: 18px 24px; }
+      header .wrap { display: flex; gap: 14px; align-items: center; }
+      .badge {
+        width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+        background: #ece9ff; color: var(--accent); font-weight: 700;
+      }
+      h1 { font-size: 18px; margin: 0; }
+      header p { margin: 0; color: var(--muted); font-size: 14px; }
+      main .wrap { display: grid; gap: 16px; padding-top: 24px; padding-bottom: 48px; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      section { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+      h2 { margin: 0 0 10px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+      .row { display: flex; justify-content: space-between; gap: 24px; padding: 7px 0; }
+      .row + .row { border-top: 1px solid #efeff4; }
+      .row span:first-child { color: var(--muted); font-size: 14px; }
+      .row span:last-child { font-weight: 600; text-align: right; }
+      .mono { font-family: "Cascadia Mono", Consolas, monospace; font-weight: 500 !important; word-break: break-all; font-size: 13px; }
+      pre {
+        margin: 12px 0 0; padding: 12px; border-radius: 10px; background: #16161d; color: #d6d6e0;
+        font: 12px/1.6 "Cascadia Mono", Consolas, monospace; overflow-x: auto;
+      }
+      input {
+        width: 100%; height: 40px; border: 1px solid #d9d9e2; border-radius: 10px; padding: 0 12px;
+        font: inherit; outline: none;
+      }
+      input:focus { border-color: var(--accent); }
+      .hint { color: var(--muted); font-size: 14px; margin: 0 0 8px; }
+      /* Wallets show the phrase as numbered whole words, never broken. */
+      .phrase {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px;
+        margin: 0; padding: 0; list-style: none; counter-reset: word;
+        font: 600 13px/1.6 "Cascadia Mono", Consolas, monospace;
+      }
+      .phrase li { counter-increment: word; white-space: nowrap; }
+      .phrase li::before { content: counter(word) "."; color: var(--muted); font-weight: 500; margin-right: 6px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="badge" aria-hidden="true">V</div>
+        <div>
+          <h1>Veil practice sheet</h1>
+          <p>Everything here is fake. Start practice mode in Veil and watch it all get hidden in the viewer preview.</p>
+        </div>
+      </div>
+    </header>
+    <main>
+      <div class="wrap">
+        <section>
+          <h2>Contact card</h2>
+          <div class="row"><span>Name</span><span>Alex Example</span></div>
+          <div class="row"><span>Email</span><span>alex.example@example.com</span></div>
+          <div class="row"><span>Phone</span><span>+1 (555) 010-4477</span></div>
+          <div class="row"><span>Home</span><span>742 Evergreen Terrace, Springfield 2000</span></div>
+        </section>
+
+        <div class="grid">
+          <section>
+            <h2>Card</h2>
+            <div class="row"><span>Number</span><span>4242 4242 4242 4242</span></div>
+            <div class="row"><span>Expires</span><span>12/34</span></div>
+            <div class="row"><span>CVV</span><span>123</span></div>
+          </section>
+          <section>
+            <h2>Bank</h2>
+            <div class="row"><span>BSB</span><span>062-000</span></div>
+            <div class="row"><span>Account</span><span>1234 5678</span></div>
+            <div class="row"><span>IBAN</span><span>GB82 WEST 1234 5698 7654 32</span></div>
+          </section>
+        </div>
+
+        <section>
+          <h2>Keys and tokens</h2>
+          <div class="row"><span>Stripe</span><span class="mono" id="stripe"></span></div>
+          <div class="row"><span>GitHub</span><span class="mono" id="github"></span></div>
+          <div class="row"><span>AWS</span><span class="mono" id="aws"></span></div>
+          <pre id="key"></pre>
+        </section>
+
+        <div class="grid">
+          <section>
+            <h2>Recovery phrase</h2>
+            <ol class="phrase">
+              <li>abandon</li><li>ability</li><li>able</li>
+              <li>about</li><li>above</li><li>absent</li>
+              <li>absorb</li><li>abstract</li><li>absurd</li>
+              <li>abuse</li><li>access</li><li>accident</li>
+            </ol>
+          </section>
+          <section>
+            <h2>Sign-in code</h2>
+            <p>Your verification code is <b>381 924</b></p>
+            <p class="hint">Server: <span class="mono">203.0.113.42</span></p>
+          </section>
+        </div>
+
+        <section>
+          <h2>Notifications</h2>
+          <p class="hint">Pop-up notifications aren't part of this page. Test them with the Test notification button in Veil's practice mode.</p>
+        </section>
+
+        <section>
+          <h2>Try your own words</h2>
+          <p class="hint">Type one of your personal words. Veil should hide it in the preview.</p>
+          <input placeholder="Type here" aria-label="Type a personal word to test" />
+        </section>
+      </div>
+    </main>
+    <script>
+      // Fake secrets, assembled at runtime (see the comment at the top).
+      function fake(prefix, body, length) {
+        return prefix + body.repeat(Math.ceil(length / body.length)).slice(0, length);
+      }
+      document.getElementById("stripe").textContent = fake(["sk", "live", ""].join("_"), "VEILPRACTICE0NLY", 24);
+      document.getElementById("github").textContent = fake(["gh", "p_"].join(""), "VeilPracticeNotARealToken", 36);
+      document.getElementById("aws").textContent = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
+      document.getElementById("key").textContent = [
+        ["-----BEGIN", "OPENSSH PRIVATE KEY-----"].join(" "),
+        "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW",
+        "VEIL+PRACTICE+SHEET+THIS+IS+NOT+A+REAL+KEY+NOTHING+TO+SEE+HERE+0000",
+        ["-----END", "OPENSSH PRIVATE KEY-----"].join(" "),
+      ].join("\n");
+    </script>
+  </body>
+</html>

@@ -1,0 +1,917 @@
+/* Veil's in-Discord UI. Built on Discord's own CSS variables so it follows
+   the theme (dark, light, and Discord's newer themes); the second value in
+   each var() is only a fallback for builds that renamed a variable. Every
+   class is prefixed with "veil-" so nothing collides with Discord or mods. */
+
+.veil-root {
+  --veil-bg: var(--background-floating, var(--background-surface-highest, #111214));
+  --veil-bg-panel: var(--background-secondary, #2b2d31);
+  --veil-bg-page: var(--background-primary, var(--background-base-lower, #313338));
+  --veil-text: var(--text-normal, var(--text-default, #dbdee1));
+  --veil-muted: var(--text-muted, #949ba4);
+  --veil-header: var(--header-primary, var(--text-strong, #f2f3f5));
+  --veil-icon: var(--interactive-normal, #b5bac1);
+  --veil-icon-hover: var(--interactive-hover, #dbdee1);
+  --veil-brand: var(--brand-500, var(--brand-experiment, #5865f2));
+  --veil-danger: var(--status-danger, #f23f43);
+  --veil-positive: var(--status-positive, #23a55a);
+  --veil-warning: var(--status-warning, #f0b232);
+  --veil-hover: var(--background-modifier-hover, rgba(78, 80, 88, 0.3));
+  --veil-selected: var(--background-modifier-selected, rgba(78, 80, 88, 0.6));
+  --veil-border: var(--background-modifier-accent, rgba(78, 80, 88, 0.48));
+  --veil-shadow: var(--elevation-high, 0 8px 16px rgba(0, 0, 0, 0.24));
+  --veil-font: var(--font-primary, "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif);
+  --veil-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --veil-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  font-family: var(--veil-font);
+}
+
+/* Light-theme fallbacks (only used where Discord's variables are missing). */
+html.theme-light .veil-root,
+.theme-light .veil-root {
+  --veil-bg: var(--background-floating, var(--background-surface-highest, #ffffff));
+  --veil-bg-panel: var(--background-secondary, #f2f3f5);
+  --veil-bg-page: var(--background-primary, var(--background-base-lower, #ffffff));
+  --veil-text: var(--text-normal, var(--text-default, #313338));
+  --veil-muted: var(--text-muted, #5c5e66);
+  --veil-header: var(--header-primary, var(--text-strong, #060607));
+  --veil-icon: var(--interactive-normal, #4e5058);
+  --veil-icon-hover: var(--interactive-hover, #313338);
+  --veil-hover: var(--background-modifier-hover, rgba(116, 124, 138, 0.14));
+  --veil-selected: var(--background-modifier-selected, rgba(116, 124, 138, 0.3));
+  --veil-border: var(--background-modifier-accent, rgba(6, 6, 7, 0.08));
+  --veil-shadow: var(--elevation-high, 0 8px 16px rgba(0, 0, 0, 0.12));
+}
+
+.veil-root *,
+.veil-root *::before,
+.veil-root *::after {
+  box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- controls */
+
+.veil-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 6px;
+  color: var(--veil-text);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.veil-controls.veil-floating {
+  flex-wrap: nowrap;
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  z-index: 1000;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--veil-bg);
+  box-shadow: var(--veil-shadow);
+  transform: translateX(-50%);
+  animation: veil-pill-in 220ms var(--veil-ease-out) both;
+}
+
+@keyframes veil-pill-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.97);
+  }
+}
+
+.veil-shield {
+  --veil-tone: var(--veil-positive);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  margin-right: auto;
+  border-radius: 999px;
+  color: var(--veil-tone);
+  background: color-mix(in srgb, var(--veil-tone) 14%, transparent);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    color 200ms ease,
+    background-color 200ms ease;
+}
+
+.veil-controls[data-state="starting"] .veil-shield,
+.veil-controls[data-state="paused"] .veil-shield,
+.veil-controls[data-state="protection_off"] .veil-shield {
+  --veil-tone: var(--veil-warning);
+}
+.veil-controls[data-state="unprotected"] .veil-shield,
+.veil-controls[data-state="panic"] .veil-shield {
+  --veil-tone: var(--veil-danger);
+}
+
+.veil-shield-icon {
+  display: inline-flex;
+  position: relative;
+}
+
+/* A slow, faint breath on the badge's eye while protected. */
+.veil-controls[data-state="protected"] .veil-shield-icon::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  animation: veil-breathe 2800ms ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes veil-breathe {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.12;
+    transform: scale(1.1);
+  }
+}
+
+.veil-count {
+  display: inline-block;
+  min-width: 1ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.veil-count[data-pulse] {
+  animation: veil-pulse 380ms var(--veil-ease-out);
+}
+
+@keyframes veil-pulse {
+  40% {
+    transform: scale(1.22);
+  }
+}
+
+.veil-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--veil-border);
+}
+
+.veil-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--veil-icon);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 120ms var(--veil-ease-out);
+}
+
+.veil-icon-btn:hover:not(:disabled) {
+  background: var(--veil-hover);
+  color: var(--veil-icon-hover);
+}
+
+.veil-icon-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.veil-icon-btn:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: 1px;
+}
+
+.veil-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.veil-icon-btn[aria-pressed="true"],
+.veil-icon-btn[data-on] {
+  color: var(--veil-warning);
+  background: color-mix(in srgb, var(--veil-warning) 16%, transparent);
+}
+
+/* Protection off: the button carries the time left. */
+.veil-icon-btn.veil-wide {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding: 0 7px 0 6px;
+  font-weight: 600;
+}
+
+.veil-countdown {
+  font-variant-numeric: tabular-nums;
+}
+
+.veil-icon-btn.veil-danger[aria-pressed="true"] {
+  color: var(--veil-danger);
+  background: color-mix(in srgb, var(--veil-danger) 16%, transparent);
+}
+
+/* ------------------------------------------------------------------ modal */
+
+.veil-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.7);
+  animation: veil-fade-in 160ms ease-out both;
+}
+
+.veil-backdrop[data-closing] {
+  animation: veil-fade-out 140ms var(--veil-ease-in) both;
+}
+
+.veil-modal {
+  width: min(440px, 100%);
+  padding: 24px 24px 16px;
+  border-radius: 12px;
+  background: var(--veil-bg-page);
+  color: var(--veil-text);
+  box-shadow: var(--veil-shadow);
+  animation: veil-modal-in 200ms var(--veil-ease-out) both;
+}
+
+.veil-backdrop[data-closing] .veil-modal {
+  animation: veil-modal-out 140ms var(--veil-ease-in) both;
+}
+
+@keyframes veil-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes veil-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes veil-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+}
+@keyframes veil-modal-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+.veil-modal-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  color: var(--veil-danger);
+  background: color-mix(in srgb, var(--veil-danger) 14%, transparent);
+}
+
+.veil-modal-small {
+  width: min(400px, 100%);
+}
+
+.veil-modal[data-tone="warn"] .veil-modal-icon {
+  color: var(--veil-warning);
+  background: color-mix(in srgb, var(--veil-warning) 16%, transparent);
+}
+
+.veil-modal-title {
+  margin: 0 0 8px;
+  color: var(--veil-header);
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.veil-modal-body {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.veil-modal-body p {
+  margin: 8px 0 0;
+  color: var(--veil-muted);
+}
+
+.veil-problems {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.veil-problems li + li {
+  margin-top: 4px;
+}
+
+.veil-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+.veil-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 2px 16px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    filter 140ms ease,
+    transform 120ms var(--veil-ease-out);
+}
+
+.veil-btn:active {
+  transform: scale(0.97);
+}
+
+.veil-btn:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: 2px;
+}
+
+.veil-btn-primary {
+  background: var(--veil-brand);
+  color: #fff;
+}
+
+.veil-btn-primary:hover {
+  filter: brightness(0.92);
+}
+
+.veil-btn-ghost {
+  background: transparent;
+  color: var(--veil-text);
+}
+
+.veil-btn-ghost:hover {
+  background: var(--veil-hover);
+}
+
+/* --------------------------------------------------------------- settings */
+
+.veil-settings-item {
+  cursor: pointer;
+}
+
+.veil-settings-item-fallback {
+  padding: 6px 10px;
+  margin-bottom: 2px;
+  border-radius: 4px;
+  color: var(--interactive-normal, #b5bac1);
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.veil-settings-item-fallback:hover,
+.veil-settings-item-selected {
+  background: var(--background-modifier-selected, rgba(78, 80, 88, 0.6));
+  color: var(--interactive-active, #fff);
+}
+
+.veil-settings-root {
+  position: fixed;
+  z-index: 100;
+  overflow-y: auto;
+  background: var(--veil-bg-page);
+  color: var(--veil-text);
+  animation: veil-fade-in 140ms ease-out both;
+}
+
+.veil-settings-page {
+  max-width: 740px;
+  padding: 60px 40px 80px;
+}
+
+.veil-settings-title {
+  margin: 0 0 20px;
+  color: var(--veil-header);
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.veil-card {
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background: var(--veil-bg-panel);
+}
+
+.veil-status-card {
+  --veil-tone: var(--veil-positive);
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.veil-status-card[data-status="attention"],
+.veil-status-card[data-status="engine"] {
+  --veil-tone: var(--veil-danger);
+}
+
+.veil-status-card[data-status="off"] {
+  --veil-tone: var(--veil-muted);
+}
+
+.veil-status-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--veil-tone);
+  background: color-mix(in srgb, var(--veil-tone) 14%, transparent);
+}
+
+.veil-status-title,
+.veil-row-title {
+  color: var(--veil-header);
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.veil-status-body,
+.veil-row-body,
+.veil-muted {
+  margin-top: 2px;
+  color: var(--veil-muted);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.veil-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.veil-row-text {
+  flex: 1;
+}
+
+.veil-switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--veil-muted);
+  cursor: pointer;
+  transition: background-color 180ms ease;
+}
+
+.veil-switch[aria-checked="true"] {
+  background: var(--veil-positive);
+}
+
+.veil-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.veil-switch:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: 2px;
+}
+
+.veil-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 200ms var(--veil-ease-out);
+}
+
+.veil-switch[aria-checked="true"] .veil-switch-knob {
+  transform: translateX(16px);
+}
+
+.veil-inline-error {
+  margin: -8px 0 16px;
+  color: var(--veil-danger);
+  font-size: 14px;
+}
+
+.veil-settings-footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* ----------------------------------------------------------------- toasts */
+
+.veil-toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100001;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.veil-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 380px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 8px;
+  background: var(--veil-bg);
+  color: var(--veil-text);
+  box-shadow: var(--veil-shadow);
+  border-left: 3px solid var(--veil-warning);
+  font-size: 14px;
+  line-height: 18px;
+  pointer-events: auto;
+  animation: veil-toast-in 220ms var(--veil-ease-out) both;
+}
+
+.veil-toast[data-level="error"] {
+  border-left-color: var(--veil-danger);
+}
+
+.veil-toast > svg {
+  flex: none;
+  color: var(--veil-warning);
+}
+
+.veil-toast[data-level="error"] > svg {
+  color: var(--veil-danger);
+}
+
+.veil-toast-text {
+  flex: 1;
+}
+
+.veil-toast[data-level="info"] {
+  border-left-color: var(--veil-positive);
+}
+
+.veil-toast[data-level="info"] > svg {
+  color: var(--veil-positive);
+}
+
+.veil-toast-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--veil-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.veil-toast-action {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--veil-brand);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: filter 140ms ease;
+}
+
+.veil-toast-action:hover {
+  filter: brightness(0.92);
+}
+
+.veil-toast-action:focus-visible,
+.veil-toast-close:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: 2px;
+}
+
+.veil-toast-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--veil-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.veil-toast-close:hover {
+  background: var(--veil-hover);
+  color: var(--veil-text);
+}
+
+/* The "not sure" prompt: a toast with answers. */
+.veil-notsure {
+  align-items: flex-start;
+  border-left-color: var(--veil-brand);
+}
+
+.veil-notsure > svg {
+  margin-top: 1px;
+  color: var(--veil-brand);
+}
+
+.veil-notsure-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.veil-notsure-more {
+  color: var(--veil-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.veil-notsure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.veil-notsure .veil-gate-btn {
+  height: 24px;
+  padding: 0 10px;
+  background: var(--veil-hover);
+  font-size: 13px;
+}
+
+.veil-notsure .veil-gate-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.veil-notsure .veil-notsure-keep {
+  background: var(--veil-brand);
+  color: #fff;
+}
+
+.veil-toast-close:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: 1px;
+}
+
+@keyframes veil-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* ---------------------------------------------------------- reduced motion */
+
+.veil-reduce-motion,
+.veil-reduce-motion *,
+.veil-reduce-motion *::before,
+.veil-reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veil-root,
+  .veil-root *,
+  .veil-root *::before,
+  .veil-root *::after,
+  .veil-settings-item {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------------------------------------------- DM / private channel gate */
+
+.veil-gate-root {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.veil-gate {
+  --veil-tone: var(--veil-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin: 0 8px 0 0;
+  padding: 0 3px 0 8px;
+  border-radius: 999px;
+  color: var(--veil-tone);
+  background: color-mix(in srgb, var(--veil-tone) 14%, transparent);
+  font-family: var(--veil-font);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  animation: veil-gate-in 180ms var(--veil-ease-out) both;
+  transition:
+    color 200ms ease,
+    background-color 200ms ease;
+}
+
+.veil-gate[data-shown="true"] {
+  --veil-tone: var(--veil-warning);
+}
+
+.veil-gate.veil-gate-floating {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  z-index: 1000;
+  height: 28px;
+  background: var(--veil-bg);
+  box-shadow: var(--veil-shadow);
+  transform: translateX(-50%);
+}
+
+.veil-gate-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.veil-gate-btn {
+  height: 18px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--veil-bg);
+  color: var(--veil-text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 120ms var(--veil-ease-out);
+}
+
+.veil-gate-btn:hover {
+  background: var(--veil-selected);
+}
+
+.veil-gate-btn:active {
+  transform: scale(0.96);
+}
+
+.veil-gate-btn:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: 1px;
+}
+
+@keyframes veil-gate-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.veil-gate.veil-gate-floating {
+  animation-name: veil-gate-float-in;
+}
+
+@keyframes veil-gate-float-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(0.97);
+  }
+}
+
+/* "Hide while streaming" in Discord's channel menu: Discord's own classes,
+   plus a hover state its React code would otherwise add. */
+.veil-menu-item {
+  cursor: pointer;
+}
+
+.veil-menu-item:hover,
+.veil-menu-item:focus-visible {
+  background: var(--menu-item-default-hover-bg, var(--brand-500, #5865f2));
+  color: var(--white-500, #ffffff);
+}
+
+.veil-menu-label {
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veil-gate,
+  .veil-gate-btn {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ----------------------------------------------------------- accessibility */
+
+/* Read by screen readers, never seen. */
+.veil-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.veil-settings-item:focus-visible {
+  outline: 2px solid var(--veil-brand);
+  outline-offset: -2px;
+}
+
+/* Windows contrast themes: put back edges, states and focus that colour carried. */
+@media (forced-colors: active) {
+  .veil-root button,
+  .veil-shield {
+    border: 1px solid ButtonText;
+  }
+  .veil-root button:focus-visible,
+  .veil-settings-item:focus-visible,
+  .veil-menu-item:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 1px;
+  }
+  .veil-icon-btn[aria-pressed="true"],
+  .veil-icon-btn[data-on] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .veil-switch {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid ButtonText;
+  }
+  .veil-switch-knob {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+  .veil-switch[aria-checked="true"] {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .veil-switch[aria-checked="true"] .veil-switch-knob {
+    background: HighlightText;
+  }
+  .veil-root button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+  .veil-modal,
+  .veil-toast,
+  .veil-gate,
+  .veil-controls {
+    border: 1px solid CanvasText;
+  }
+}

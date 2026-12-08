@@ -1,0 +1,41 @@
+[package]
+name = "veil-cli"
+description = "veil-cli.exe: install, uninstall, status, doctor, repair and developer commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# The binary is `veil-cli.exe`, not `veil.exe`: Windows file names are
+# case-insensitive, so `veil.exe` would collide with the app's `Veil.exe`, both
+# in `%LOCALAPPDATA%\Veil\app` and in cargo's target folder.
+[[bin]]
+name = "veil-cli"
+path = "src/main.rs"
+
+[dependencies]
+veil-core.workspace = true
+veil-protocol.workspace = true
+veil-inject.workspace = true
+veil-update.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+zeroize.workspace = true
+# update-keygen: the signing key's seed comes from the OS.
+getrandom = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dev-dependencies]
+# A fake engine pipe server for the doctor's engine check.
+windows-core.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+] }

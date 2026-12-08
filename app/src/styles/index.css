@@ -1,0 +1,455 @@
+@import "tailwindcss";
+
+/*
+ * Veil design tokens. Everything visual goes through these variables, so the
+ * light theme, Mica and the panic state are just different values.
+ * Raw values live in :root / [data-theme]; Tailwind utilities map onto them in
+ * @theme inline (bg-surface, text-fg-2, border-line, ...). See docs/app.md.
+ */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Window and layers. With Mica the window background is transparent and
+     the nav sits directly on the material; the content area is a "layer". */
+  --window: #111115;
+  --layer: #16161b;
+  --layer-line: rgb(255 255 255 / 0.06);
+
+  /* Surfaces stacked on the layer. Translucent so Mica tints them. */
+  --surface: rgb(255 255 255 / 0.04);
+  --surface-2: rgb(255 255 255 / 0.065);
+  --surface-3: rgb(255 255 255 / 0.1);
+  --solid: #1d1d23; /* popovers, dialogs, toasts: always opaque */
+  --solid-2: #25252c;
+  --scrim: rgb(6 6 9 / 0.62);
+
+  --line: rgb(255 255 255 / 0.075);
+  --line-strong: rgb(255 255 255 / 0.13);
+
+  /* Text: fg 15:1, fg-2 7.6:1, fg-3 5:1 against --layer. */
+  --fg: #ededf2;
+  --fg-2: #a8a9b8;
+  --fg-3: #8a8b99;
+  --fg-on-accent: #ffffff;
+
+  /* Brand + status. Status colours stay on a blue/violet vs amber vs
+     vermilion axis (distinct for the common colour-vision deficiencies) and
+     always come with an icon and a word. */
+  --accent: #9a90ff;
+  --accent-fill: #6c60f2;
+  --accent-fill-hover: #7a6ff5;
+  --accent-soft: rgb(132 120 255 / 0.15);
+  --accent-glow: rgb(124 110 255 / 0.45);
+
+  --warn: #f5b84d;
+  --warn-soft: rgb(245 184 77 / 0.13);
+  --danger: #ff6b70;
+  --danger-fill: #d93c43;
+  --danger-fill-hover: #e2474e;
+  --danger-soft: rgb(255 92 99 / 0.14);
+  --danger-glow: rgb(240 64 72 / 0.5);
+  --ok: #4fd69a;
+  --ok-soft: rgb(79 214 154 / 0.13);
+
+  --focus: #a79eff;
+
+  /* The status mark's fill while idle. */
+  --mark-idle-a: #a3a4b5;
+  --mark-idle-b: #5f606e;
+
+  --shadow-pop: 0 18px 50px -12px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.035) inset;
+  --shadow-button: 0 1px 0 0 rgb(255 255 255 / 0.08) inset, 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --window: #f3f3f6;
+  --layer: #fafafc;
+  --layer-line: rgb(0 0 0 / 0.07);
+
+  --surface: rgb(255 255 255 / 0.72);
+  --surface-2: rgb(0 0 0 / 0.035);
+  --surface-3: rgb(0 0 0 / 0.065);
+  --solid: #ffffff;
+  --solid-2: #f4f4f7;
+  --scrim: rgb(20 20 30 / 0.28);
+
+  --line: rgb(0 0 0 / 0.08);
+  --line-strong: rgb(0 0 0 / 0.14);
+
+  --fg: #17171e;
+  --fg-2: #53566a;
+  --fg-3: #686b7e;
+  --fg-on-accent: #ffffff;
+
+  --accent: #5446e0;
+  --accent-fill: #5d50ea;
+  --accent-fill-hover: #4f42dc;
+  --accent-soft: rgb(93 80 234 / 0.1);
+  --accent-glow: rgb(93 80 234 / 0.3);
+
+  --warn: #9a5a00;
+  --warn-soft: rgb(230 150 20 / 0.14);
+  --danger: #c4272e;
+  --danger-fill: #d0323a;
+  --danger-fill-hover: #bf2a31;
+  --danger-soft: rgb(220 50 60 / 0.1);
+  --danger-glow: rgb(220 50 60 / 0.32);
+  --ok: #157a4c;
+  --ok-soft: rgb(30 160 100 / 0.12);
+
+  --focus: #5d50ea;
+
+  --mark-idle-a: #b4b5c4;
+  --mark-idle-b: #7a7c90;
+
+  --shadow-pop: 0 18px 50px -14px rgb(30 30 60 / 0.28), 0 0 0 1px rgb(0 0 0 / 0.07);
+  --shadow-card: 0 1px 2px rgb(20 20 40 / 0.04);
+  --shadow-button: 0 1px 0 0 rgb(255 255 255 / 0.6) inset, 0 1px 2px rgb(20 20 40 / 0.08);
+}
+
+/* Mica: let the material through the window and nav; keep the content layer
+   slightly tinted so text contrast never depends on the wallpaper. */
+[data-mica][data-theme="dark"] {
+  --window: transparent;
+  --layer: rgb(22 22 27 / 0.86);
+}
+[data-mica][data-theme="light"] {
+  --window: transparent;
+  --layer: rgb(252 252 254 / 0.82);
+}
+
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 14px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-md: 15px;
+  --text-md--line-height: 22px;
+  --text-lg: 17px;
+  --text-lg--line-height: 24px;
+  --text-xl: 21px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 34px;
+  --text-3xl--line-height: 40px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@theme inline {
+  --color-window: var(--window);
+  --color-layer: var(--layer);
+  --color-layer-line: var(--layer-line);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-solid: var(--solid);
+  --color-solid-2: var(--solid-2);
+  --color-scrim: var(--scrim);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-on-accent: var(--fg-on-accent);
+  --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-fill-hover: var(--accent-fill-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-fill-hover: var(--danger-fill-hover);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-focus: var(--focus);
+
+  --shadow-pop: var(--shadow-pop);
+  --shadow-card: var(--shadow-card);
+  --shadow-button: var(--shadow-button);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  html {
+    background: var(--window);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01";
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    /* A desktop app, not a document: no stray text selection on chrome. */
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  input,
+  textarea,
+  [data-selectable] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  button {
+    cursor: default;
+  }
+
+  a {
+    cursor: pointer;
+  }
+
+  :focus {
+    outline: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border: 4px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--fg-3);
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Calm spinner. Spinners keep turning under reduced motion (they carry
+   meaning), but everything decorative stops. */
+@keyframes veil-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@utility animate-spin-slow {
+  animation: veil-spin 0.9s linear infinite;
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes veil-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, var(--surface-2), transparent);
+    animation: veil-shimmer 1.4s var(--ease-out-quart) infinite;
+  }
+}
+
+[data-reduce-motion] .skeleton::after {
+  animation: none;
+}
+
+/* Reduce motion: hover and press scales stop too (motion's own animations
+   already keep to fades under MotionConfig). */
+[data-reduce-motion] *,
+[data-reduce-motion] *::before,
+[data-reduce-motion] *::after {
+  scroll-behavior: auto !important;
+}
+[data-reduce-motion] [class*="hover:scale"]:hover,
+[data-reduce-motion] [class*="active:scale"]:active,
+[data-reduce-motion] [class*="hover:translate"]:hover {
+  scale: none;
+  translate: none;
+}
+
+/*
+ * Windows contrast themes (forced colours). The browser swaps every colour
+ * for the theme's; these rules put back what colour alone was carrying:
+ * edges on controls (Tailwind's reset removes borders), which option is
+ * selected, the switch thumb, the slider, and the focus ring.
+ */
+@media (forced-colors: active) {
+  button,
+  [role="button"],
+  [role="switch"],
+  [role="radio"],
+  input,
+  textarea,
+  select,
+  a[href] {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+  :focus-visible,
+  [role="radio"]:focus-visible,
+  button:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  /* Selected, current and pressed states. */
+  [aria-current="page"],
+  [role="radio"][aria-checked="true"],
+  [aria-pressed="true"],
+  [role="menuitem"][data-highlighted] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  [aria-current="page"] *,
+  [role="radio"][aria-checked="true"] *,
+  [aria-pressed="true"] * {
+    color: HighlightText;
+  }
+  /* The switch: a filled thumb on the right when on. */
+  [role="switch"] {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 1px solid ButtonText;
+  }
+  [role="switch"] > span {
+    background: ButtonText;
+  }
+  [role="switch"][aria-checked="true"] {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  [role="switch"][aria-checked="true"] > span {
+    background: HighlightText;
+  }
+  [role="switch"]:disabled {
+    border-color: GrayText;
+  }
+  [role="switch"]:disabled > span {
+    background: GrayText;
+  }
+  /* Radix slider: track, range and thumb. */
+  [data-slider-track] {
+    forced-color-adjust: none;
+    background: Canvas;
+    outline: 1px solid ButtonText;
+  }
+  [data-slider-range] {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  [data-disabled] > [data-slider-track] > [data-slider-range] {
+    background: GrayText;
+  }
+  [role="slider"] {
+    forced-color-adjust: none;
+    background: ButtonText;
+    border-color: ButtonText;
+  }
+  /* Disabled things read as disabled, not just faded. */
+  :disabled,
+  [aria-disabled="true"] {
+    color: GrayText;
+    outline-color: GrayText;
+  }
+  /* Cards, dialogs, popovers and toasts keep their edges. */
+  [role="dialog"],
+  [role="alertdialog"],
+  [role="menu"],
+  [role="tooltip"] {
+    border: 1px solid CanvasText;
+  }
+  /* Previews draw real colours (they show what the overlay and stream look like). */
+  canvas,
+  [data-keep-colors] {
+    forced-color-adjust: none;
+  }
+}
+
+/* A setting found with the sidebar search: a soft accent wash that fades. */
+@keyframes setting-flash {
+  0%,
+  35% {
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 2px var(--accent-glow);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.setting-flash {
+  border-radius: 10px;
+  animation: setting-flash 1.6s ease-out;
+}

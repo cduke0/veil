@@ -1,0 +1,357 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds VeilSetup-0.2.0.exe and opens a DRAFT
+# GitHub Release with it, SHA256SUMS.txt and (when the update key secret is
+# set) the signed update manifest latest.json; the owner reviews and publishes
+# it. The notes start with the version's What's new from app/src/changelog.json.
+# Manual runs: give an existing tag to (re)build its draft, or leave the tag
+# empty for a dry run of the chosen branch (nothing is released; the files are
+# kept as a workflow artifact). See docs/releasing.md.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, e.g. v0.2.0. Empty = dry run of the selected branch.
+        type: string
+        default: ''
+      dry_run:
+        description: Build and verify only, even with a tag.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  verify:
+    name: Verify tag and versions
+    runs-on: windows-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      sha: ${{ steps.commit.outputs.sha }}
+      publish: ${{ steps.target.outputs.publish }}
+    steps:
+      - name: Work out what to release
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          $tag = ''
+          $publish = 'false'
+          if ($env:EVENT_NAME -eq 'push') {
+            if ($env:REF_TYPE -ne 'tag') { throw 'This workflow releases tags only.' }
+            $tag = $env:REF_NAME
+            $publish = 'true'
+          } elseif ($env:INPUT_TAG) {
+            $tag = $env:INPUT_TAG.Trim()
+            if ($env:INPUT_DRY_RUN -ne 'true') { $publish = 'true' }
+          }
+          # Checked before the tag is used anywhere (as a ref, in a path, in output).
+          if ($tag -and $tag -cnotmatch '^v[0-9A-Za-z.-]{1,64}$') {
+            throw 'A release tag looks like v0.2.0 or v0.2.0-beta.1.'
+          }
+          $ref = $env:GITHUB_SHA
+          if ($tag) { $ref = "refs/tags/$tag" }
+          if ($publish -eq 'true') {
+            Write-Host "Releasing $tag as a draft."
+          } else {
+            Write-Host 'Dry run: verify and build only; no release is created.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value "tag=$tag", "ref=$ref", "publish=$publish"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.target.outputs.ref }}
+          persist-credentials: false
+
+      # Every manifest (Cargo.toml, each crate, tauri.conf.json, package.json
+      # files) and Cargo.lock must carry the same version, and the tag must be
+      # "v" + that version.
+      - name: Check the tag against every manifest
+        id: version
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          if ($env:TAG) { ./scripts/check-version.ps1 -Tag $env:TAG } else { ./scripts/check-version.ps1 }
+
+      # Later jobs check out this exact commit, even if the tag moves meanwhile.
+      - name: Record the commit
+        id: commit
+        run: Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value "sha=$(git rev-parse HEAD)"
+
+  checks:
+    name: Checks
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
+      skip_installer: true
+    permissions:
+      contents: read
+
+  build:
+    name: Build installer
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Only used by the optional SignPath step, which reads the unsigned
+      # artifact through the job token.
+      actions: read
+    outputs:
+      signed: ${{ steps.signature.outputs.signed }}
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      # Optional code signing. Both stay 'false' (and their steps are skipped)
+      # unless the secrets exist; dry runs are never signed. SignPath wins if
+      # both are configured. Setup: docs/releasing.md.
+      SIGN_WITH_SIGNPATH: ${{ needs.verify.outputs.publish == 'true' && secrets.SIGNPATH_API_TOKEN != '' }}
+      SIGN_WITH_AZURE: ${{ needs.verify.outputs.publish == 'true' && secrets.SIGNPATH_API_TOKEN == '' && secrets.AZURE_CLIENT_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      # No Rust or pnpm caches here on purpose: release builds start clean.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the installer
+        run: ./scripts/package.ps1
+
+      - name: Check the installer
+        run: ./scripts/check-installer.ps1 -Version $env:VERSION
+
+      - name: Name the release file
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item -LiteralPath dist/VeilSetup.exe -Destination "release/VeilSetup-$env:VERSION.exe"
+
+      # --- Optional code signing: SignPath (free for open source) ----------
+      - name: Upload the unsigned installer for SignPath
+        id: unsigned
+        if: env.SIGN_WITH_SIGNPATH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installer
+          path: release/VeilSetup-${{ needs.verify.outputs.version }}.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign with SignPath
+        if: env.SIGN_WITH_SIGNPATH == 'true'
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # Leaves time for a manual approval in SignPath.
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Use the signed installer
+        if: env.SIGN_WITH_SIGNPATH == 'true'
+        run: Copy-Item -LiteralPath "signed/VeilSetup-$env:VERSION.exe" -Destination release -Force
+
+      # --- Optional code signing: Azure Artifact Signing (paid) -------------
+      - name: Sign with Azure Artifact Signing
+        if: env.SIGN_WITH_AZURE == 'true'
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ github.workspace }}\release\VeilSetup-${{ needs.verify.outputs.version }}.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Veil Setup
+
+      - name: Check the signature
+        id: signature
+        run: |
+          $sig = Get-AuthenticodeSignature -LiteralPath "release/VeilSetup-$env:VERSION.exe"
+          $expected = $env:SIGN_WITH_SIGNPATH -eq 'true' -or $env:SIGN_WITH_AZURE -eq 'true'
+          if ($expected -and $sig.Status -ne 'Valid') {
+            throw "Signing ran, but the signature status is $($sig.Status): $($sig.StatusMessage)"
+          }
+          $signed = 'false'
+          if ($sig.Status -eq 'Valid') {
+            $signed = 'true'
+            Write-Host "Signed by $($sig.SignerCertificate.Subject)"
+          } else {
+            Write-Host 'The installer is not signed.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value "signed=$signed"
+
+      # --- The update manifest ------------------------------------------------
+      # latest.json is what installed copies of Veil check: this version, the
+      # installer's URL and SHA-256, and an Ed25519 signature over the version
+      # and hash made with the update key (never the Authenticode certificate).
+      # After Authenticode signing, which changes the installer's bytes. Without
+      # the secret the release still works, but nothing updates to it by itself.
+      # docs/releasing.md#update-signing
+      - name: Sign the update manifest
+        if: needs.verify.outputs.publish == 'true'
+        env:
+          VEIL_UPDATE_SIGNING_KEY: ${{ secrets.VEIL_UPDATE_SIGNING_KEY }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if (-not $env:VEIL_UPDATE_SIGNING_KEY) {
+            Write-Host '::warning title=No update manifest::The VEIL_UPDATE_SIGNING_KEY secret is not set, so this release has no latest.json and installed copies of Veil will not update to it by themselves. See docs/releasing.md#update-signing.'
+            exit 0
+          }
+          $url = "https://github.com/$env:REPO/releases/download/$env:TAG/VeilSetup-$env:VERSION.exe"
+          ./target/release/veil-cli.exe update-sign --key-env VEIL_UPDATE_SIGNING_KEY --version $env:VERSION --file "release/VeilSetup-$env:VERSION.exe" --url $url --out release/latest.json
+          if ($LASTEXITCODE -ne 0) { throw 'update-sign failed' }
+          Get-Content release/latest.json
+
+      # After signing: the signature changes the file's bytes.
+      - name: Write SHA256SUMS.txt
+        working-directory: release
+        run: |
+          $lines = Get-ChildItem -File | Where-Object { $_.Name -like 'VeilSetup-*.exe' -or $_.Name -eq 'latest.json' } | Sort-Object Name | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name
+          }
+          [System.IO.File]::WriteAllText((Join-Path $PWD 'SHA256SUMS.txt'), (($lines -join "`n") + "`n"))
+          Get-Content SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            release/VeilSetup-*.exe
+            release/latest.json
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Draft release
+    needs: [verify, checks, build]
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only job that can write to the repository.
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+      SIGNED: ${{ needs.build.outputs.signed }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+
+      - name: Check the files against SHA256SUMS.txt
+        working-directory: assets
+        run: |
+          ls -l
+          sha256sum --check --strict SHA256SUMS.txt
+
+      # Only the changelog, for the What's new at the top of the notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+          path: src
+          sparse-checkout: app/src/changelog.json
+          sparse-checkout-cone-mode: false
+
+      - name: Write the release notes header
+        run: |
+          # The same highlights the app shows after updating (check-version.ps1
+          # made sure they exist).
+          whats_new=$(jq -r --arg v "$VERSION" '.releases[] | select(.version == $v) | .highlights[] | "- **\(.title)**: \(.body)"' src/app/src/changelog.json)
+          if [ -z "$whats_new" ]; then
+            echo "::error::app/src/changelog.json has no highlights for ${VERSION}"
+            exit 1
+          fi
+          {
+            echo "## What's new in Veil ${VERSION}"
+            echo
+            echo "$whats_new"
+            echo
+            echo '## Download'
+            echo
+            echo "Download \`VeilSetup-${VERSION}.exe\` below and run it. Installed copies of Veil update themselves to new releases (General > Updates in the app); prereleases are only installed by hand."
+            echo
+            echo 'Before running it, check that its SHA-256 matches the line in `SHA256SUMS.txt`:'
+            echo
+            echo '```powershell'
+            echo "(Get-FileHash .\\VeilSetup-${VERSION}.exe).Hash.ToLower()"
+            echo '```'
+            if [ "$SIGNED" != 'true' ]; then
+              echo
+              echo '> [!NOTE]'
+              echo '> This installer is not code-signed yet, so Windows SmartScreen warns that the publisher is unknown. If the SHA-256 matches, choose **More info**, then **Run anyway**.'
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Create the draft release
+        run: |
+          set -euo pipefail
+          files=("assets/VeilSetup-${VERSION}.exe" assets/SHA256SUMS.txt)
+          # The update manifest, when the release was signed for updates.
+          if [ -f assets/latest.json ]; then files+=(assets/latest.json); fi
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != 'true' ]; then
+              echo "Release $TAG is already published; leaving it alone." >&2
+              exit 1
+            fi
+            echo "A draft for $TAG exists already (a re-run): replacing its files."
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            args=(--draft --verify-tag --title "Veil $TAG" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes)
+            if [ "$PRERELEASE" = 'true' ]; then args+=(--prerelease); fi
+            gh release create "$TAG" "${args[@]}" "${files[@]}"
+          fi
+          url=$(gh release view "$TAG" --json url --jq .url)
+          echo "Draft release: $url"
+          echo "Draft release for $TAG ready for review: $url" >> "$GITHUB_STEP_SUMMARY"
