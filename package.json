@@ -1,0 +1,20 @@
+{
+  "name": "veil",
+  "private": true,
+  "description": "Veil: automatic screen-share protection for Discord",
+  "license": "MIT",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "pnpm build:mod && pnpm build:app && pnpm build:native",
+    "build:app": "pnpm --filter @veil/app build",
+    "dev:app": "pnpm --filter @veil/app dev",
+    "build:mod": "pnpm --filter @veil/mod build",
+    "build:native": "cargo build --workspace --release",
+    "test": "cargo test --workspace && pnpm -r test",
+    "lint": "cargo clippy --workspace --all-targets -- -D warnings && pnpm -r typecheck",
+    "fmt": "cargo fmt --all",
+    "dev:inject": "pnpm build:mod && cargo build -p veil-engine -p veil-cli && cargo run -p veil-cli -- dev-inject",
+    "dev:uninject": "cargo run -p veil-cli -- uninstall --keep-files"
+  }
+}

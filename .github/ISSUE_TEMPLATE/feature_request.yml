@@ -1,0 +1,53 @@
+name: Feature request
+description: Suggest something Veil should protect against or do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [docs/features.md](https://github.com/cduke0/veil/blob/main/docs/features.md) first; it lists what's planned. Please don't attach real screenshots: describe the situation, or use made-up data.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What leaks or gets in your way today? For example "my bank's sign-in page isn't covered when I share my browser".
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: How Veil could handle it.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Detection (what gets covered)
+        - Protected output window or stream
+        - Veil app
+        - Discord integration
+        - Installer
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds
+      description: Anything you've tried, or how other tools handle it.
+
+  - type: checkboxes
+    id: local-only
+    attributes:
+      label: Local only
+      description: Veil never sends anything off the PC (no cloud services, telemetry or update checks).
+      options:
+        - label: This idea works without anything leaving the PC.
+          required: true

@@ -1,0 +1,48 @@
+version: 2
+
+# Weekly. Minor and patch updates arrive as one grouped PR per ecosystem;
+# major updates stay separate so each gets its own review.
+#
+# Titles are Conventional Commits, like every PR here (release-please reads them
+# from the squash merges): runtime dependency updates are "fix(deps): ...", so
+# they ship in the next release; dev-only ones are "chore(deps-dev): ..." and
+# workflow actions "ci(deps): ...", which don't start a release on their own.
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The pnpm workspace (root, app, mod) through pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Keeps the commit-SHA pins in .github/workflows current, with their
+  # version comments.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
