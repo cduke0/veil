@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/cduke0/veil/blob/main/SECURITY.md
+    about: Unprotected pixels reaching a stream, a way around the engine pipe or PIN lock, or private data written to disk. Don't open a public issue; SECURITY.md explains how to report it privately.

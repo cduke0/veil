@@ -1,0 +1,24 @@
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "highlights": [
+        {
+          "title": "Protected screen sharing",
+          "body": "Share Veil's protected window in any app. Passwords, keys, cards, notifications and other private things are covered before viewers see them.",
+          "page": "home"
+        },
+        {
+          "title": "Discord, built in",
+          "body": "Turn on the Discord integration and Go Live uses the protected window by itself, with a few Veil controls inside Discord.",
+          "page": "integrations"
+        },
+        {
+          "title": "Updates itself",
+          "body": "Veil downloads new versions from GitHub Releases, checks they're signed by Veil, and installs them when you restart it, never during a stream. After each update, this window shows what changed.",
+          "page": "general"
+        }
+      ]
+    }
+  ]
+}

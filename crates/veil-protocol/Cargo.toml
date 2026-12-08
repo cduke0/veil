@@ -1,0 +1,14 @@
+[package]
+name = "veil-protocol"
+description = "IPC messages between the Veil engine, the Discord mod and the CLI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+veil-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize = { workspace = true, features = ["serde"] }

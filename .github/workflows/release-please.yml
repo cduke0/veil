@@ -1,0 +1,94 @@
+name: Release Please
+
+# On every push to main, release-please keeps one release pull request open:
+# the next version (worked out from the Conventional Commit titles merged since
+# the last release), every manifest bumped to it, and its CHANGELOG.md entry.
+# Merging that pull request tags the merge and opens a draft GitHub Release; the
+# Release workflow then builds, signs and attaches the installer and the update
+# manifest. Nothing is published until the owner publishes the draft.
+# See docs/releasing.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # Not "release-...": that is the called Release workflow's group.
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write        # the release branch, the tag and the draft release
+      pull-requests: write   # the release pull request
+      issues: write          # its autorelease labels
+      actions: write         # starts CI on the release pull request
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # release-please can't name app/src/changelog.json's 'unreleased' What's
+      # new after the version (its JSON updater only rewrites version strings),
+      # so do it on the release branch each time release-please rewrites it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.release.outputs.prs_created == 'true'
+        with:
+          ref: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+          persist-credentials: false
+
+      - name: Name the What's new after the version
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+        run: |
+          set -euo pipefail
+          pwsh -NoProfile -File scripts/name-release-notes.ps1
+          if git diff --quiet; then
+            echo "No change to app/src/changelog.json."
+            exit 0
+          fi
+          version=$(jq -r '."."' .release-please-manifest.json)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --quiet -m "chore: name the What's new for ${version}" -- app/src/changelog.json
+          # The checkout keeps no credentials; pass the token for this push only.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::${auth}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push origin "HEAD:refs/heads/${BRANCH}"
+
+      # A pull request or push made with the workflow token doesn't start other
+      # workflows, so CI would never report Rust and JS on the release pull
+      # request. A manual run on its branch does: its checks land on the head commit.
+      - name: Run CI on the release pull request
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+        run: gh workflow run ci.yml --ref "$BRANCH"
+
+  release:
+    name: Release
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    permissions:
+      contents: write   # only the Release workflow's draft-release job uses it
+      actions: read     # the optional SignPath step
+    secrets: inherit

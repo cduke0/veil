@@ -1,0 +1,20 @@
+﻿[package]
+name = "veil-core"
+description = "Platform-independent detection, rules and policy for Veil"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+aho-corasick.workspace = true
+zeroize.workspace = true
+# Diacritic folding for the personal word list. Pure Rust, wasm-friendly.
+unicode-normalization = "0.1.24"
+
+[dev-dependencies]
+serde_json.workspace = true

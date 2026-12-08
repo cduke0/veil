@@ -1,0 +1,30 @@
+name: PR title
+
+# Pull requests are squash-merged with their title as the commit message, and
+# release-please works out each release from those messages. So the title must
+# be a Conventional Commit, e.g. "feat(app): add a pause hotkey" or
+# "fix(engine): cover toasts on a second monitor". See CONTRIBUTING.md.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    name: Conventional title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style'
+          if printf '%s' "$TITLE" | grep -Eq "^(${types})(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ].*[^ .]$"; then
+            echo "Conventional Commit title."
+          else
+            echo "::error title=PR title::Use a Conventional Commit title: type(scope): summary, e.g. 'feat(app): add a pause hotkey'. Types: ${types//|/, }. The scope is optional, lower case; '!' after it marks a breaking change. No full stop at the end. See CONTRIBUTING.md."
+            exit 1
+          fi

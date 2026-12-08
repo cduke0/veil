@@ -1,0 +1,162 @@
+name: CI
+
+# Pull requests, pushes to main and manual runs. The release workflow also
+# calls this file (workflow_call), so a release runs exactly these checks.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to check out (the release workflow passes the tagged commit).
+        type: string
+        default: ''
+      skip_installer:
+        description: Skip the installer job (the release workflow builds its own).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # The literal "ci-" keeps this group apart from the calling release workflow's
+  # (github.workflow is the caller's name inside a called workflow).
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # No debug info for check and test builds: smaller target dir and caches.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  RUST_BACKTRACE: 1
+  NODE_VERSION: 26
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustc --version
+          cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only main writes the cache; pull requests and tags read it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # GPU and window tests are #[ignore]d and stay out of CI.
+      - name: Test
+        run: cargo test --workspace --locked
+
+  js:
+    name: JS
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Also fails when the version has no What's new in app/src/changelog.json.
+      - name: Manifest versions agree and have release notes
+        run: ./scripts/check-version.ps1
+
+      - name: App typecheck
+        run: pnpm --filter @veil/app typecheck
+
+      - name: App tests
+        run: pnpm --filter @veil/app test
+
+      - name: App frontend build
+        run: pnpm --filter @veil/app build
+
+      - name: Mod typecheck
+        run: pnpm --filter @veil/mod typecheck
+
+      - name: Mod tests
+        run: pnpm --filter @veil/mod test
+
+      - name: Mod build
+        run: pnpm --filter @veil/mod build
+
+  installer:
+    name: Installer
+    # Main and manual runs only: a release build is too slow for every pull request.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.skip_installer
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Builds the mod, the app (Tauri, no bundler), the engine, the CLI and
+      # VeilSetup.exe with everything embedded. No NSIS or WiX is involved.
+      - name: Build the installer
+        run: ./scripts/package.ps1
+
+      # package.ps1 only warns when the app fails to build; this fails instead.
+      - name: Check the installer
+        run: ./scripts/check-installer.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: VeilSetup-${{ github.sha }}
+          path: dist/VeilSetup.exe
+          if-no-files-found: error
+          retention-days: 14
