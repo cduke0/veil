@@ -19,6 +19,6 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "preact": "^11.2.0"
+    "preact": "^11.3.0"
   }
 }
