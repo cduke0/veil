@@ -1,6 +1,6 @@
 {
   "name": "@veil/browser",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Veil's browser extension for Chromium browsers: reads pages from the inside for the engine",
   "license": "MIT",
