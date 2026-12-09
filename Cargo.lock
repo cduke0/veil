@@ -4701,7 +4701,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "veil-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4726,7 +4726,7 @@ dependencies = [
 
 [[package]]
 name = "veil-browser-host"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -4736,7 +4736,7 @@ dependencies = [
 
 [[package]]
 name = "veil-capture"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "parking_lot 0.13.0",
@@ -4748,7 +4748,7 @@ dependencies = [
 
 [[package]]
 name = "veil-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4767,7 +4767,7 @@ dependencies = [
 
 [[package]]
 name = "veil-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aho-corasick",
  "regex",
@@ -4780,7 +4780,7 @@ dependencies = [
 
 [[package]]
 name = "veil-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4805,7 +4805,7 @@ dependencies = [
 
 [[package]]
 name = "veil-inject"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4819,7 +4819,7 @@ dependencies = [
 
 [[package]]
 name = "veil-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4829,7 +4829,7 @@ dependencies = [
 
 [[package]]
 name = "veil-sense"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "crossbeam-channel",
  "parking_lot 0.13.0",
@@ -4844,7 +4844,7 @@ dependencies = [
 
 [[package]]
 name = "veil-setup"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "serde_json",
@@ -4858,7 +4858,7 @@ dependencies = [
 
 [[package]]
 name = "veil-update"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ed25519-dalek",
  "semver",
