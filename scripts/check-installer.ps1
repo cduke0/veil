@@ -8,7 +8,8 @@
     on a dev machine but must never reach a release, so CI and the release
     workflow run this right after package.ps1. It fails unless:
       - every payload file is staged (Veil.exe, veil-engine.exe, veil-cli.exe,
-        the payload-less VeilSetup.exe, and the mod's main/preload/renderer JS);
+        veil-browser-host.exe, the payload-less VeilSetup.exe, the mod's
+        main/preload/renderer JS and the browser extension);
       - dist\VeilSetup.exe is a Windows executable larger than the payload-less
         one, i.e. the payload really is embedded;
       - with -Version, veil-engine.exe and veil-cli.exe report that version.
@@ -39,10 +40,14 @@ $required = @(
     'Veil.exe',
     'veil-engine.exe',
     'veil-cli.exe',
+    'veil-browser-host.exe',
     'VeilSetup.exe',
     'mod\main.js',
     'mod\preload.js',
-    'mod\renderer.js'
+    'mod\renderer.js',
+    'browser\manifest.json',
+    'browser\background.js',
+    'browser\content.js'
 )
 foreach ($rel in $required) {
     $path = Join-Path $payload $rel

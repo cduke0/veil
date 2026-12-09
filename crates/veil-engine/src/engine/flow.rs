@@ -117,6 +117,8 @@ impl Engine {
                     let origin = self.platform.client_origin(hwnd);
                     inner.scene.set_dom_origin(hwnd, origin, frame);
                 }
+                // And browser pages (and what's above them).
+                self.browser_windows_changed(&mut inner);
             }
             SenseUpdate::Live { source, candidates } => {
                 inner.scene.set_live(source, candidates, frame);
@@ -186,6 +188,7 @@ impl Engine {
             }
             SenseUpdate::SeeThrough(list) => {
                 inner.scene.set_see_through(list, frame);
+                self.browser_windows_changed(&mut inner);
             }
             SenseUpdate::VeilWindows(layers) => {
                 // Straight through: only the overlay on the user's screen
@@ -236,6 +239,7 @@ impl Engine {
             tiles_to_read = w.tiles_to_read,
             tiles_animated = w.tiles_animated,
             tiles_picture = w.tiles_picture,
+            tiles_fresh = w.tiles_fresh,
             sent_plain = w.tiles_sent[0],
             sent_moving = w.tiles_sent[1],
             sent_rested = w.tiles_sent[2],
@@ -774,6 +778,7 @@ impl Engine {
     pub fn tick(&self) {
         let now = self.clock.now_ms();
         let mut inner = self.inner.lock();
+        self.browser_tick(&mut inner, now);
 
         if inner.session.phase.capturing() {
             // Protection off whose time is up comes back on here.

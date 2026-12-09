@@ -6,6 +6,7 @@ pub(crate) mod ocr;
 mod ocr_dispatch;
 pub(crate) mod synthetic;
 mod tracker;
+pub(crate) use tracker::last_window_change_ms;
 mod uia;
 mod uia_text;
 pub(crate) mod util;

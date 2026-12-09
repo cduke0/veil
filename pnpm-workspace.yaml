@@ -1,6 +1,7 @@
 packages:
   - app
   - mod
+  - browser
 
 allowBuilds:
   esbuild: true

@@ -42,8 +42,8 @@ use std::collections::BTreeMap;
 
 use veil_capture::motion::{Dir, MotionSpan, MotionStep, follow_pieces, follow_steps, track_area};
 use veil_core::scene::{
-    Candidate, CandidateSource, FrameId, ManualHide, Region, RegionSnapshot, SeeThroughWindow,
-    WindowId, WindowInfo, WindowKind,
+    Candidate, CandidateSource, FrameId, ManualHide, PrivateBrowsing, Region, RegionSnapshot,
+    SeeThroughWindow, WindowId, WindowInfo, WindowKind,
 };
 use veil_core::{Category, Rect};
 use veil_protocol::CssRect;
@@ -169,6 +169,30 @@ pub struct DomSet {
     pub origin: Option<(i32, i32)>,
 }
 
+/// What the browser extension reports for one browser window, placed on
+/// the desktop (see `engine/browser.rs`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BrowserSet {
+    /// Each top-level window it is placed on, with its page area (desktop
+    /// pixels). More than one when the report can't be told apart: then it
+    /// covers on all of them.
+    pub placements: Vec<(WindowId, Rect)>,
+    pub dpr: f64,
+    /// Things to cover in the page: CSS px relative to the page area.
+    pub hits: Vec<(CssRect, Category, f32)>,
+    /// Things to cover outside the page (a private link's toolbar band),
+    /// desktop pixels.
+    pub fixed: Vec<(WindowId, Rect, Category, f32)>,
+}
+
+/// A browser window's address and private mode as the extension reports
+/// them. Never logged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserInfo {
+    pub url: Option<String>,
+    pub private_browsing: PrivateBrowsing,
+}
+
 #[derive(Debug, Default)]
 pub struct Scene {
     windows: Vec<WindowInfo>,
@@ -181,6 +205,11 @@ pub struct Scene {
     /// Discord windows covered whole until their mod reports; the rect is the
     /// window's bounds when marked, used when sensing doesn't list it.
     dom_pending: BTreeMap<WindowId, Option<Rect>>,
+    /// Browser extension reports, by (connection, the browser's window id).
+    browser: BTreeMap<(u64, i64), BrowserSet>,
+    /// Addresses and private modes the extension reports, by top-level
+    /// window: they replace what sensing found.
+    browser_info: BTreeMap<WindowId, BrowserInfo>,
     ocr: Vec<StoredOcr>,
     /// The last [`StoredOcr::id`] given out.
     ocr_ids: u64,
@@ -267,6 +296,7 @@ impl Scene {
             .retain(|id, _| windows.iter().any(|w| w.id == *id));
         self.windows = windows;
         self.windows_seen = true;
+        Self::apply_browser_info(&mut self.windows, &self.browser_info);
         // OCR candidates follow their windows.
         for o in &mut self.ocr {
             if let Anchor::Window {
@@ -760,6 +790,53 @@ impl Scene {
         self.ocr.len()
     }
 
+    /// What the browser extension reports for one browser window (`key`:
+    /// connection and the browser's window id).
+    pub fn set_browser(&mut self, key: (u64, i64), set: BrowserSet, frame: FrameId) {
+        if self.browser.get(&key) != Some(&set) {
+            self.browser.insert(key, set);
+            self.touch(frame);
+        }
+    }
+
+    pub fn browser_keys(&self) -> Vec<(u64, i64)> {
+        self.browser.keys().copied().collect()
+    }
+
+    /// Windows that don't hide what's under them, yet draw over it.
+    pub fn see_through(&self) -> &[SeeThroughWindow] {
+        &self.see_through
+    }
+
+    pub fn clear_browser(&mut self, key: (u64, i64), frame: FrameId) {
+        if self.browser.remove(&key).is_some() {
+            self.touch(frame);
+        }
+    }
+
+    /// Addresses and private modes the extension reports now, by top-level
+    /// window (replacing the last ones).
+    pub fn set_browser_info(&mut self, info: BTreeMap<WindowId, BrowserInfo>, frame: FrameId) {
+        if self.browser_info == info {
+            return;
+        }
+        self.browser_info = info;
+        Self::apply_browser_info(&mut self.windows, &self.browser_info);
+        self.touch(frame);
+    }
+
+    fn apply_browser_info(windows: &mut [WindowInfo], info: &BTreeMap<WindowId, BrowserInfo>) {
+        if info.is_empty() {
+            return;
+        }
+        for w in windows.iter_mut() {
+            if let Some(i) = info.get(&w.id) {
+                w.url.clone_from(&i.url);
+                w.private_browsing = i.private_browsing;
+            }
+        }
+    }
+
     pub fn set_dom(&mut self, discord_window: WindowId, set: DomSet, frame: FrameId) {
         self.dom.insert(discord_window, set);
         self.touch(frame);
@@ -910,6 +987,36 @@ impl Scene {
                     source: CandidateSource::DiscordDom,
                     window: Some(*window),
                 });
+            }
+        }
+        for set in self.browser.values() {
+            for &(window, page) in &set.placements {
+                for (css, category, confidence) in &set.hits {
+                    let Some(rect) = css_to_desktop((page.x, page.y), set.dpr, css)
+                        .map(|r| r.intersect(&page))
+                        .filter(|r| !r.is_empty())
+                    else {
+                        continue;
+                    };
+                    out.push(Candidate {
+                        rect,
+                        category: *category,
+                        confidence: *confidence,
+                        source: CandidateSource::Browser,
+                        window: Some(window),
+                    });
+                }
+            }
+            for &(window, rect, category, confidence) in &set.fixed {
+                if !rect.is_empty() {
+                    out.push(Candidate {
+                        rect,
+                        category,
+                        confidence,
+                        source: CandidateSource::Browser,
+                        window: Some(window),
+                    });
+                }
             }
         }
         for (window, set) in &self.dom {

@@ -13,6 +13,7 @@
 //! - [`flow`]: sensing/capture input, policy evaluation, watchdog, status.
 //! - [`safe_start`]: the safe-start check before going live.
 
+mod browser;
 mod calls;
 mod flow;
 mod lock_calls;
@@ -304,6 +305,9 @@ struct Inner {
     /// and gameplay).
     paced: Vec<PacedArea>,
     discord: BTreeMap<u64, DiscordClient>,
+    /// Browser extension connections (see browser.rs).
+    browser: BTreeMap<u64, browser::BrowserConn>,
+    browser_state: browser::BrowserState,
     /// The Discord connection whose Go Live the running session protects.
     stream_client: Option<u64>,
     /// Windows' app mode, last read (`style.matchTheme` with "system").
@@ -474,6 +478,8 @@ impl Engine {
             game: None,
             paced: Vec::new(),
             discord: BTreeMap::new(),
+            browser: BTreeMap::new(),
+            browser_state: browser::BrowserState::default(),
             stream_client: None,
             windows_scheme: deps.platform.windows_scheme(),
             last_scheme_poll_ms: 0,
@@ -650,7 +656,17 @@ impl Engine {
 
     /// Start sending events to an authenticated connection.
     pub fn subscribe(&self, conn: u64, tx: Sender<Outbound>) {
-        self.hub.add(conn, tx);
+        let browser = self
+            .inner
+            .lock()
+            .clients
+            .get(&conn)
+            .is_some_and(|c| c.kind == Some(ClientKind::Browser));
+        if browser {
+            self.hub.add_browser(conn, tx);
+        } else {
+            self.hub.add(conn, tx);
+        }
     }
 
     pub fn disconnect(&self, conn: u64) {
@@ -658,6 +674,7 @@ impl Engine {
         self.pin_lock.lock().forget(conn);
         let mut inner = self.inner.lock();
         inner.clients.remove(&conn);
+        self.browser_disconnected(&mut inner, conn);
         if let Some(d) = inner.discord.remove(&conn) {
             let still_attached = inner.discord.values().any(|o| o.hwnd == d.hwnd);
             if !still_attached {
@@ -870,13 +887,26 @@ impl Engine {
     fn sync_paced(&self, inner: &mut Inner) {
         let areas = match (&inner.session.scope, inner.session.phase.capturing()) {
             (Some(scope), true) if !inner.watchdog.sense_stalled() && !inner.crash_failsafe => {
-                games::paced_areas(&games::PaceInput {
+                let mut areas = games::paced_areas(&games::PaceInput {
                     config: inner.store.config(),
                     scope: *scope,
                     shared_window: inner.session.shared_window,
                     windows: inner.scene.windows(),
                     game: inner.game,
-                })
+                });
+                // Pages the browser extension reads whole (see browser.rs).
+                areas.extend(
+                    inner
+                        .browser_state
+                        .paced
+                        .iter()
+                        .map(|a| games::PacedArea {
+                            rect: a.rect.intersect(scope),
+                            pace: a.pace,
+                        })
+                        .filter(|a| !a.rect.is_empty()),
+                );
+                areas
             }
             _ => Vec::new(),
         };
@@ -1159,6 +1189,7 @@ impl Engine {
                 },
             ));
         }
+        checks.extend(Self::browser_checks(inner));
         checks.extend(inner.integration_checks.iter().cloned());
         if let Some(e) = inner.store.last_error() {
             checks.push(check("config", false, false, e));
@@ -1417,7 +1448,8 @@ fn pipeline_options(inner: &Inner) -> PipelineOptions {
     PipelineOptions {
         style: cfg.style.clone(),
         scheme: stream_scheme(inner),
-        holdback_ms: cfg.stream.holdback_ms,
+        holdback_ms: cfg.stream.delay_range_ms().0,
+        max_delay_ms: cfg.stream.delay_range_ms().1,
         panic_mode: if forced_black {
             PanicMode::Black
         } else {
@@ -1453,6 +1485,8 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+#[cfg(test)]
+mod browser_tests;
 #[cfg(test)]
 mod tests;
 

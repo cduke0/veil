@@ -9,6 +9,7 @@ import type { DiscordChannel, EventMsg, Method, Params, Results } from "@shared/
 import {
   toEngineError,
   type AppInfo,
+  type BrowserIntegration,
   type ConnectionInfo,
   type DiscordIntegration,
   type EngineTransport,
@@ -95,6 +96,8 @@ export function createTauriHost(): HostApi {
         command<DiscordIntegration>("integrations_set_enabled", { channel, enabled }),
       repair: (channel: DiscordChannel) => command<DiscordIntegration>("integrations_repair", { channel }),
       restartDiscord: (channel: DiscordChannel) => command<void>("integrations_restart_discord", { channel }),
+      browser: () => command<BrowserIntegration>("integrations_browser"),
+      browserConnect: () => command<BrowserIntegration>("integrations_browser_connect"),
     },
     updates: {
       status: () => command<UpdateStatus>("update_status"),

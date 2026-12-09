@@ -6,6 +6,7 @@
 node_modules/
 /mod/dist/
 /app/dist/
+/browser/dist/
 *.tsbuildinfo
 
 # Local tooling / agents

@@ -101,6 +101,10 @@ fn full_install_then_uninstall() {
     for f in ["main.js", "preload.js", "renderer.js", "renderer.css"] {
         assert!(app_dir.join("mod").join(f).is_file(), "{f}");
     }
+    assert!(app_dir.join(crate::browser::HOST_EXE).is_file());
+    for f in ["manifest.json", "background.js", "content.js"] {
+        assert!(app_dir.join("browser").join(f).is_file(), "{f}");
+    }
     assert!(!sb.target.local_dir.join("app.new").exists());
 
     // install.json.
@@ -159,6 +163,7 @@ fn full_install_then_uninstall() {
     assert!(reg.get_dword(UNINSTALL_KEY, "EstimatedSize").unwrap() >= 1);
     assert_eq!(reg.get_dword(UNINSTALL_KEY, "NoModify"), Some(1));
     assert_eq!(reg.get_dword(UNINSTALL_KEY, "NoRepair"), Some(1));
+    assert!(crate::browser::host_registered(&sb.target, &reg));
 
     // Shortcut and engine start.
     #[cfg(windows)]
@@ -195,6 +200,9 @@ fn full_install_then_uninstall() {
     assert!(sb.target.config_path().is_file(), "settings are kept");
     assert!(reg.get_string(RUN_KEY, RUN_VALUE).is_none());
     assert!(!reg.key_exists(UNINSTALL_KEY));
+    for (_, key) in crate::browser::BROWSER_KEYS {
+        assert!(!reg.key_exists(key), "{key}");
+    }
     assert!(!sb.target.shortcut_path().unwrap().exists());
     // Other mods untouched; Discord files exactly as before Veil.
     assert_eq!(

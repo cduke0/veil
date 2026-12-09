@@ -268,7 +268,7 @@ impl TextRenderer {
 
     /// Draw a pill label centered in each cover that is big enough, in
     /// `palette`'s colours. Bigger covers get labels first; overlapping
-    /// pills are skipped.
+    /// pills are skipped. Returns the pills drawn (left, top, right, bottom).
     pub fn draw_labels(
         &mut self,
         gpu: &Gpu,
@@ -277,9 +277,9 @@ impl TextRenderer {
         shows_type: bool,
         font_px: f32,
         palette: &Palette,
-    ) -> Result<(), CaptureError> {
+    ) -> Result<Vec<[f32; 4]>, CaptureError> {
         if covers.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let (pill, ink) = self.label_brushes(gpu, palette)?;
         let mut order: Vec<&Cover> = covers.iter().collect();
@@ -347,7 +347,8 @@ impl TextRenderer {
         let end = unsafe { ctx.EndDraw(None, None) };
         unsafe { ctx.SetTarget(None::<&ID2D1Image>) };
         result?;
-        end.map_err(|e| dev_err("EndDraw (labels)", e))
+        end.map_err(|e| dev_err("EndDraw (labels)", e))?;
+        Ok(placed)
     }
 
     /// Black card with a centered title and an optional smaller line below.

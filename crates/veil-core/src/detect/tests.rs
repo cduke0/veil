@@ -1382,3 +1382,22 @@ fn scanning_20k_chars_is_fast() {
     eprintln!("word soup of {} bytes: {:?}", soup.len(), soup_time);
     assert!(soup_time < limit * 2, "word soup took {soup_time:?}");
 }
+
+#[test]
+fn neighbouring_text_is_context_only() {
+    let text = "or visitor2@example.com today";
+    let found = set().scan_between(
+        "write to visitor1@example.com",
+        text,
+        "visitor3@example.com",
+        &uia(),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(&text[found[0].range.clone()], "visitor2@example.com");
+    assert_eq!(found[0].category, Category::Email);
+    // No context: the same as a plain scan.
+    assert_eq!(
+        set().scan_between("", text, "", &uia()),
+        set().scan(text, &uia())
+    );
+}

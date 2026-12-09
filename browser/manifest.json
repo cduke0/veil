@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Veil",
+  "description": "Lets Veil read the pages you share, so it covers private things in your browser faster and more exactly.",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAosPfX9EcwFkSoPb2+JmMWe9OjRdPaXWKqKLBCku/xzCNKCt7kyNRppMBy2gRS9AnnXzSblQAPCSXEXssGh0vggo7RayuLgE/ak15ps6kJpnoehgJ7DglMsFP71sNEyLNuZg3xEaXxZcCHDnYwSUpQ88dtb1VLDup2j67bLgVVjssKjbzwvx4jFrpRq3B7BniEdmYr0MpOOVyGq5smunnJrJ9XWdEnQ6Q1v1lBBa1VVTDWG+4tMR/B47m/jOzxh9iZxUJUEyDQao5uQOxcRtmdp840EI6YBQExz9jPrTiT61PAimPDAkqRkdTWSX9sKroixNQtaGJsnKmKgRoueecYQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["nativeMessaging", "tabs", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "all_frames": false,
+      "run_at": "document_idle"
+    }
+  ]
+}

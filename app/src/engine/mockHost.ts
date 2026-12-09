@@ -168,6 +168,8 @@ export function createMockHost(scenario: string | null, params: URLSearchParams,
   let savedFile: PickedFile | null = null;
   // Source picker refreshes so far: the made-up pictures change a little each time.
   let thumbnailTicks = 0;
+  // Installed, not connected yet: the Browsers card shows Connect.
+  const browser = { available: true, registered: false };
 
   return {
     kind: "mock",
@@ -193,6 +195,15 @@ export function createMockHost(scenario: string | null, params: URLSearchParams,
       restartDiscord: async (channel) => {
         await delay(1400);
         update(channel, { running: true });
+      },
+      browser: async () => {
+        await delay(300);
+        return { ...browser };
+      },
+      browserConnect: async () => {
+        await delay(500);
+        browser.registered = true;
+        return { ...browser };
       },
     },
     updates: updates.api,

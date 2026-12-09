@@ -6,8 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
-    /// Wall-clock time, Unix milliseconds (only for dates people read, such
-    /// as when a stream report started; never for timing).
+    /// Wall-clock time, Unix milliseconds: for dates people read (when a
+    /// stream report started), and to age a browser report by its page's
+    /// `Date.now()` (the only clock both sides share). It can jump when the
+    /// system time is set, so it never paces or orders anything: a report
+    /// whose age comes out odd is simply not trusted.
     fn unix_ms(&self) -> u64;
 }
 

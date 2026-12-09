@@ -24,6 +24,7 @@ use windows::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo
 use veil_core::Category;
 use veil_core::Rect;
 use veil_core::clock::now_ms;
+use veil_core::compose::Palette;
 use veil_core::config::PanicMode;
 use veil_core::frame::{AnalysisFrame, AnalysisKind};
 use veil_core::scene::FrameId;
@@ -42,6 +43,7 @@ use super::text::TextRenderer;
 use super::util::{Timer, capture_time_to_engine_ms, cursor_rect, hwnd, wait_any};
 use crate::analysis::{Batch, DirtyAccumulator, MAX_ANALYSIS_PIXELS, ReadAgain};
 use crate::coords::{MappingHistory, SourceMapping};
+use crate::delay::{AdaptiveDelay, DelayLimits};
 use crate::highlight_style::OverlayLook;
 use crate::holdback::{HeldFrame, Holdback, slots_for_budget};
 use crate::motion::{Cursors, MotionStep, Sigs, estimate};
@@ -209,6 +211,10 @@ struct Cap {
     /// Frames sent for analysis whose check hasn't come back: (frame, sent
     /// at). Their history is kept so a late check can still follow motion.
     in_analysis: VecDeque<(FrameId, u64)>,
+    /// Frames sent for analysis with changed content in them, and the
+    /// capture time of the oldest change they carry: how long content
+    /// waited for its check, for the adaptive delay.
+    check_waits: VecDeque<(FrameId, u64)>,
     /// The newest captured frame, waiting for the frame-rate limit, and
     /// where the pointer was (desktop) when it arrived.
     deferred: Option<(Direct3D11CaptureFrame, Option<Rect>)>,
@@ -238,6 +244,7 @@ impl Cap {
         self.sigs = None;
         self.cursors.clear();
         self.in_analysis.clear();
+        self.check_waits.clear();
         self.awaiting = None;
         self.moved_ms = None;
         Ok(())
@@ -292,11 +299,30 @@ enum Shown {
     Standby,
 }
 
+/// What the label layer holds.
+#[derive(Debug, Clone, PartialEq)]
+struct LabelKey {
+    covers: Vec<Cover>,
+    size: (u32, u32),
+    shows_type: bool,
+    palette: Palette,
+}
+
+#[derive(Default)]
+struct LabelCache {
+    layer: Option<Target>,
+    key: Option<LabelKey>,
+    /// Pills drawn in `layer` (target pixels).
+    pills: Vec<Rect>,
+}
+
 struct Compose {
     ctx: Ctx,
     gpu: Gpu,
     gfx: Gfx,
     text: TextRenderer,
+    /// Stream labels, drawn when they change (see `draw_labels`).
+    labels: LabelCache,
     out: Swap,
     preview: Swap,
     options: PipelineOptions,
@@ -367,6 +393,9 @@ struct Compose {
     gate_blocked_at: Option<u64>,
     /// Since when a readback has waited for the last check to land.
     check_wait_at: Option<u64>,
+    /// While a page scrolls, reads held to be coalesced: since when, and
+    /// until when at most (see `delay::coalesce_until`).
+    coalesce: Option<(u64, u64)>,
     /// Analysis work is waiting (on the gate, on pacing): look again then.
     analysis_poll_at: Option<u64>,
     /// The tiles inside pending areas, as of this many snapshots received.
@@ -377,6 +406,10 @@ struct Compose {
     paced: Vec<PacedArea>,
     paced_rev: u64,
     pace_map: Option<(u64, SourceMapping, PaceMap)>,
+    /// The stream delay: fixed, or moved with how long checks take.
+    delay: AdaptiveDelay,
+    /// The delay in use now, ms.
+    delay_ms: u32,
 }
 
 /// Thread entry. `ready` (first start only) reports device creation.
@@ -491,7 +524,8 @@ fn apply_diffs(
         if mv.is_some() {
             cap.moved_ms = Some(now);
         }
-        cap.sweep.changed(dirty.iter().copied(), now);
+        let shown = temporal.frame_time(r.frame).unwrap_or(now);
+        cap.sweep.changed_since(dirty.iter().copied(), now, shown);
         if mv.is_none() {
             // Nothing scrolled: tiles that keep doing this are moving
             // pictures and get read at a steadier pace (see sweep.rs).
@@ -504,6 +538,21 @@ fn apply_diffs(
                     .zip(&r.counts)
                     .filter(|(i, _)| dirty.binary_search(i).is_ok())
                     .map(|(&i, &n)| (i, n)),
+            );
+        }
+        // Something new that came to rest on a moving picture (a line of
+        // chat, a subtitle, a window over a game) is read at once, not at
+        // the picture's pace (see still.rs). Also in a frame where something
+        // else scrolled: it comes to rest in one comparison only, and only
+        // animated tiles are marked, which scrolling never makes.
+        if !r.fresh.is_empty() {
+            let marked = cap.sweep.fresh_detail(r.fresh.iter().copied(), now);
+            work.tiles_fresh += marked as u64;
+            tracing::trace!(
+                frame = r.frame,
+                tiles = r.fresh.len(),
+                marked,
+                "fresh still detail"
             );
         }
         work.diffs += 1;
@@ -642,6 +691,7 @@ impl Compose {
         let preview = Swap::new(&gpu, hwnd(wins.preview_surface), pw, ph)?;
         let options = ctx.shared.options.lock().clone();
         let styles = CoverStyles::new(&options.style, options.scheme);
+        let delay_ms = options.holdback_ms;
         let mut reveals = RevealWatches::default();
         reveals.set(ctx.shared.reveals.lock().clone());
         let mut c = Self {
@@ -649,6 +699,7 @@ impl Compose {
             gpu,
             gfx,
             text,
+            labels: LabelCache::default(),
             out,
             preview,
             options,
@@ -692,11 +743,14 @@ impl Compose {
             sent: None,
             gate_blocked_at: None,
             check_wait_at: None,
+            coalesce: None,
             analysis_poll_at: None,
             pending_tiles: (u64::MAX, TileSet::new(0)),
             paced: Vec::new(),
             paced_rev: 0,
             pace_map: None,
+            delay: AdaptiveDelay::new(delay_ms),
+            delay_ms,
         };
         // After a restart, resume the capture the user asked for.
         let target = *c.ctx.shared.target.lock();
@@ -809,6 +863,11 @@ impl Compose {
                         self.recheck_shown = true;
                         let now = now_ms();
                         if let Some(cap) = self.cap.as_mut() {
+                            if let Some(pos) = cap.check_waits.iter().position(|w| w.0 == frame) {
+                                let (_, since) = cap.check_waits[pos];
+                                cap.check_waits.drain(..=pos);
+                                self.delay.waited(now, since);
+                            }
                             cap.sweep.verified(frame, now);
                             cap.refresh.verified(frame, &local, now);
                             cap.in_analysis.retain(|a| a.0 != frame);
@@ -818,6 +877,7 @@ impl Compose {
                         }
                     }
                 }
+                Command::Vouched(at_ms, rects) => self.vouched(at_ms, &rects),
                 Command::Options(o) => {
                     if o.frame_interval_us != self.options.frame_interval_us
                         && let Some(cap) = &self.cap
@@ -933,6 +993,7 @@ impl Compose {
             sigs: None,
             cursors: VecDeque::new(),
             in_analysis: VecDeque::new(),
+            check_waits: VecDeque::new(),
             deferred: None,
             last_frame_at: None,
             moved_ms: None,
@@ -962,6 +1023,7 @@ impl Compose {
         self.sent = None;
         self.gate_blocked_at = None;
         self.check_wait_at = None;
+        self.coalesce = None;
         self.safe_valid = false;
         *self.ctx.shared.scope.lock() = None;
         self.overlay_dirty = true;
@@ -1173,6 +1235,44 @@ impl Compose {
             }
         }
         Ok(())
+    }
+
+    /// The browser extension vouched for `rects` (desktop) as of `at_ms`.
+    fn vouched(&mut self, at_ms: u64, rects: &[Rect]) {
+        let Some(cap) = self.cap.as_mut() else {
+            return;
+        };
+        let Some(frame) = self.temporal.frame_at_or_before(at_ms) else {
+            return;
+        };
+        let m = cap.mapping_at(frame);
+        let local: Vec<Rect> = rects
+            .iter()
+            .filter_map(|r| m.verified_to_local(r))
+            .collect();
+        if local.is_empty() {
+            return;
+        }
+        self.temporal.mark_verified(frame, &local);
+        // What is checked at the newest frame no longer waits to be read.
+        let newest = cap.prev.map_or(frame, |p| p.0);
+        let grid = *self.temporal.grid();
+        let mut done = Vec::new();
+        for r in &local {
+            let range = grid.touching(r);
+            for row in range.r0..range.r1 {
+                for col in range.c0..range.c1 {
+                    let i = grid.index(col, row);
+                    if !self.temporal.is_unverified(i, newest) {
+                        done.push(i);
+                    }
+                }
+            }
+        }
+        cap.sweep.vouched(done);
+        tracing::trace!(frame, rects = local.len(), "vouched");
+        self.overlay_dirty = true;
+        self.recheck_shown = true;
     }
 
     // ---- analysis -------------------------------------------------------
@@ -1420,6 +1520,45 @@ impl Compose {
             covered_until_checked.contains(i)
                 || !pace::holds(sweep, i, now, interval, pace_of(i), videos.contains(i))
         };
+        // While a page scrolls, one read every few frames does the work of
+        // one read per frame: what a scroll reveals stays on screen, and
+        // covers found in a later frame follow the content back to earlier
+        // ones (temporal.rs). So the read waits as long as its check still
+        // lands before the oldest change in it is shown, never for content
+        // that stays covered until it's checked (the cover would show
+        // longer), rechecks or areas asked for again.
+        if scrolling && !cap.recheck_only && cap.read_again.is_empty() {
+            let mut oldest: Option<u64> = None;
+            let mut eligible = true;
+            for i in cap.dirty.iter().filter(|&i| ready(i)) {
+                match sweep.pending_since(i) {
+                    Some(t) if !covered_until_checked.contains(i) => {
+                        oldest = Some(oldest.map_or(t, |o| o.min(t)));
+                    }
+                    _ => {
+                        eligible = false;
+                        break;
+                    }
+                }
+            }
+            let until = oldest.filter(|_| eligible).and_then(|t| {
+                let round_trip = sweep.round_trip.ms()?;
+                crate::delay::coalesce_until(t, now, self.delay_ms, round_trip, self.capture_gap_ms)
+            });
+            if let Some(until) = until {
+                let start = self.coalesce.map_or(now, |c| c.0);
+                self.coalesce = Some((start, until));
+                self.analysis_poll_at = Some(until);
+                return Ok(());
+            }
+        }
+        // How long this read was held on purpose (not counted as waiting
+        // for the adaptive delay: it only ever waits as long as the delay
+        // allows).
+        let coalesced = self
+            .coalesce
+            .take()
+            .map_or(0, |(start, until)| now.min(until).saturating_sub(start));
         // A refresh band when nothing else is ready (or when it's long
         // overdue).
         let busy = !refresh_ok || cap.dirty.any(ready) || !cap.read_again.is_empty();
@@ -1486,7 +1625,25 @@ impl Compose {
         }
         match batch.kind {
             AnalysisKind::Refresh => cap.refresh.issued(pid, batch.dirty[0], now),
-            _ => cap.sweep.requested(batch.tiles.iter().copied(), pid, now),
+            _ => {
+                // How long the changes in it have waited so far: moving
+                // pictures are read at their own pace on purpose and don't
+                // count.
+                let oldest = batch
+                    .tiles
+                    .iter()
+                    .filter(|&&i| !cap.sweep.is_animated(i, now) && !cap.sweep.was_deferred(i))
+                    .filter_map(|&i| cap.sweep.pending_since(i))
+                    .min();
+                if let Some(since) = oldest {
+                    cap.check_waits
+                        .push_back((pid, since.saturating_add(coalesced)));
+                    while cap.check_waits.len() > 32 {
+                        cap.check_waits.pop_front();
+                    }
+                }
+                cap.sweep.requested(batch.tiles.iter().copied(), pid, now)
+            }
         }
         let mapping = cap.mapping_at(pid);
         let tex = cap.ring.slots[pslot].tex.clone();
@@ -1616,24 +1773,15 @@ impl Compose {
             self.key,
         )?;
         self.gfx.unbind(&self.gpu);
-        if self.options.style.label
-            && let Some(bitmap) = &comp.bitmap
-        {
+        if self.options.style.label {
             let labelled: Vec<Cover> = covers
                 .iter()
                 .filter(|c| has_stream_label(c.category))
                 .copied()
                 .collect();
-            self.text.draw_labels(
-                &self.gpu,
-                bitmap,
-                &labelled,
-                self.options.style.label_shows_type,
-                label_font_px(h),
-                &self.styles.palette,
-            )?;
-            // Direct2D shares the immediate context; start the next pass clean.
-            unsafe { self.gpu.context.ClearState() };
+            if !labelled.is_empty() {
+                self.draw_labels(comp, labelled, w, h)?;
+            }
         }
         let safe = self
             .safe
@@ -1641,6 +1789,81 @@ impl Compose {
             .ok_or_else(|| CaptureError::Device("safe target missing".into()))?;
         // Only a fully composed frame ever reaches `safe`.
         unsafe { self.gpu.context.CopyResource(&safe.tex, &comp.tex) };
+        Ok(())
+    }
+
+    /// Draw the stream labels over `comp`. Direct2D draws them into a layer
+    /// of their own only when they change (the covers labelled, their size
+    /// or colours); every frame just blends the pills of that layer over the
+    /// covers, the same pixels as drawing them there.
+    fn draw_labels(
+        &mut self,
+        comp: &Target,
+        covers: Vec<Cover>,
+        w: u32,
+        h: u32,
+    ) -> Result<(), CaptureError> {
+        let key = LabelKey {
+            covers,
+            size: (w, h),
+            shows_type: self.options.style.label_shows_type,
+            palette: self.styles.palette,
+        };
+        if self.labels.key.as_ref() != Some(&key) {
+            self.labels.key = None;
+            if self
+                .labels
+                .layer
+                .as_ref()
+                .is_none_or(|t| t.size() != (w, h))
+            {
+                self.labels.layer = None;
+                self.labels.layer = Some(Target::new(&self.gpu, w, h, true)?);
+            }
+            let layer = self
+                .labels
+                .layer
+                .as_ref()
+                .ok_or_else(|| CaptureError::Device("label layer missing".into()))?;
+            let bitmap = layer
+                .bitmap
+                .as_ref()
+                .ok_or_else(|| CaptureError::Device("label layer bitmap missing".into()))?;
+            self.gfx.clear(&self.gpu, &layer.rtv, [0.0; 4]);
+            let placed = self.text.draw_labels(
+                &self.gpu,
+                bitmap,
+                &key.covers,
+                key.shows_type,
+                label_font_px(h),
+                &key.palette,
+            );
+            // Direct2D shares the immediate context; start the next pass clean.
+            unsafe { self.gpu.context.ClearState() };
+            let bounds = Rect::new(0, 0, w as i32, h as i32);
+            self.labels.pills = placed?
+                .iter()
+                .map(|p| {
+                    Rect::from_ltrb(
+                        p[0].floor() as i32,
+                        p[1].floor() as i32,
+                        p[2].ceil() as i32,
+                        p[3].ceil() as i32,
+                    )
+                    .intersect(&bounds)
+                })
+                .filter(|r| !r.is_empty())
+                .collect();
+            self.labels.key = Some(key);
+        }
+        let Some(layer) = self.labels.layer.as_ref() else {
+            return Ok(());
+        };
+        for pill in &self.labels.pills {
+            self.gfx
+                .draw_over(&self.gpu, &comp.rtv, *pill, &layer.srv)?;
+        }
+        self.gfx.unbind(&self.gpu);
         Ok(())
     }
 
@@ -1718,7 +1941,7 @@ impl Compose {
         let poisoned = shared.ui_poisoned.load(Ordering::SeqCst) || overdue;
         let can_compose =
             self.cap.is_some() && self.snapshots_since_start > 0 && !panic && !paused && !poisoned;
-        let holdback = self.options.holdback_ms;
+        let holdback = self.update_delay(now);
         let mut presented = false;
 
         let mut to_compose: Option<HeldFrame<usize>> = None;
@@ -2078,7 +2301,27 @@ impl Compose {
             return;
         }
         self.stats_at = now;
+        self.stats.delay_ms = self.delay_ms;
         *self.ctx.shared.stats.lock() = self.stats.snapshot(now);
+    }
+
+    /// Move the stream delay with how long checks take (or keep it where
+    /// the user set it), never past what the frame ring can hold.
+    fn update_delay(&mut self, now: u64) -> u32 {
+        let limits = DelayLimits {
+            min_ms: self.options.holdback_ms,
+            max_ms: self.options.max_delay_ms,
+        };
+        let cap_ms = self.cap.as_ref().map(|c| {
+            let frames = c.queue.capacity().saturating_sub(2).max(1) as f32;
+            (frames * self.capture_gap_ms.max(1000.0 / 240.0)) as u32
+        });
+        let ms = self.delay.update(now, limits, cap_ms);
+        if ms != self.delay_ms {
+            tracing::trace!(delay_ms = ms, "stream delay");
+        }
+        self.delay_ms = ms;
+        ms
     }
 
     fn next_wait_us(&self, now: u64) -> u64 {
@@ -2086,7 +2329,7 @@ impl Compose {
         // A frame held for the frame-rate limit: wake when its time comes.
         let mut frame_us = u64::MAX;
         if let Some(cap) = &self.cap {
-            if let Some(due) = cap.queue.next_due_ms(self.options.holdback_ms) {
+            if let Some(due) = cap.queue.next_due_ms(self.delay_ms) {
                 wait_ms = wait_ms.min(due.saturating_sub(now));
             }
             let gpu_pending = cap

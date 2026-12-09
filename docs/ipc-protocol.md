@@ -29,11 +29,11 @@ Clients match replies to requests by `id`. Replies come in request order, except
 
 | Method | Params | Result | Notes |
 |---|---|---|---|
-| `hello` | `token, client, clientVersion, protocolVersion` | `engineVersion, protocolVersion, capabilities[]` | `client`: `app`/`discord_mod`/`cli`/`setup`/`test`. Wrong token → `unauthorized`, other protocol version → `unsupported`; both close the pipe |
+| `hello` | `token, client, clientVersion, protocolVersion` | `engineVersion, protocolVersion, capabilities[]` | `client`: `app`/`discord_mod`/`cli`/`setup`/`test`/`browser` (`browser` may call only the methods in [Browser extension](#browser-extension)). Wrong token → `unauthorized`, other protocol version → `unsupported`; both close the pipe |
 | `config.get` | `{}` | `Config` | |
 | `config.set` | `{config}` | `Config` (sanitized, saved) | Broadcasts a `config` event |
 | `status.get` | `{}` | `Status` | |
-| `health.check` | `{}` | `HealthReport` | Capture, OCR, UIA, output window, mod self-test |
+| `health.check` | `{}` | `HealthReport` | Capture, OCR, UIA, output window, mod self-test, connected browsers (`browser.<chrome/edge/brave/opera/vivaldi/chromium/other>`, ok, one per browser with the extension attached) |
 | `sources.list` | `{}` | `SourceList{monitors[{sourceId, name, rect, primary}], windows[{sourceId, title, exe, rect}]}` | For the app's source picker. Monitors in `EnumDisplayMonitors` order (`screen:<n>:0`); shareable top-level windows, never Veil's own. Titles are local-only: never logged |
 | `discord.attach` | `hwnd, pid, discordVersion, channel, modVersion, coexistingMods[], selfTest` | `{}` | Sent on every renderer load |
 | `discord.regions` | `seq, dpr, regions[{key, rect(css), category}], gate?{kind, shown}, theme?` | — (notification) | Send only when changed; the engine drops stale `seq`. `gate` and `theme` below |
@@ -117,12 +117,27 @@ Each snapshot may also carry `theme`, `dark` or `light`: Discord's own theme as 
 Kinds, counts and times only: no screen text, titles, URLs, pixels or Discord ids. How the engine builds them, and what each near miss means: [engine.md](engine.md#stream-reports).
 
 - `ReportSummary`: `id, sessionId, sessionKind, startedAt, endedAt, durationMs, hiddenTotal, byCategory{}, heldBack, late`. Times are Unix ms; `id` is `<startedAt>-<sessionId>`.
-- `StreamReport`: the summary's fields (with `heldBack` and `late` inside `nearMisses`) plus `version` (`REPORT_VERSION`, 1), `strictness`, `holdbackMs`, `peakHidden` (the most hidden at once), `timeline{bucketMs, buckets[{hidden{}, heldBack, late, checkingMs}]}` (at most 120 slices of 10 s, 30 s, 1, 2, 5, 10, 15 or 30 min or whole hours), `nearMisses`, `spans[{kind, startMs, durationMs}]` (`kind`: `panic`, `paused`, `protection_off`, `fail_safe`; ms from the start; at most 200) and `spansDropped`.
+- `StreamReport`: the summary's fields (with `heldBack` and `late` inside `nearMisses`) plus `version` (`REPORT_VERSION`, 1), `strictness`, `holdbackMs`, `maxDelayMs` and `peakDelayMs` (only with the adaptive delay on: its ceiling and the longest delay it reached), `peakHidden` (the most hidden at once), `timeline{bucketMs, buckets[{hidden{}, heldBack, late, checkingMs}]}` (at most 120 slices of 10 s, 30 s, 1, 2, 5, 10, 15 or 30 min or whole hours), `nearMisses`, `spans[{kind, startMs, durationMs}]` (`kind`: `panic`, `paused`, `protection_off`, `fail_safe`; ms from the start; at most 200) and `spansDropped`.
 - `nearMisses`: `heldBack, heldBackByCategory{}, whileChecking, late, lateByCategory{}, lateMaxMs, checkingMs, panic, paused, protectionOff, failSafe` (each `{count, totalMs}`), `reveals, revealsByCategory{}`.
 - `LifetimeStats`: `hiddenTotal, byCategory{}, heldBack, streams, protectedMs, since` (`since`: Unix ms of the first counted stream or the last reset, null before either).
 - `PerfStats`: `intervalMs` (since the reading before; 0 for the first), `logicalCpus`, `cpuPercent` (share of the whole PC: 100 = every logical CPU busy), `memoryBytes` (working sets), `processes[{kind: engine/app, count, cpuPercent, memoryBytes}]` (the engine, and each connected app with its child processes, such as WebView2), `capturing`, `captureFps`, `outputFps`, `captureMs{p50, p95}`, `composeMs{p50, p95}`, `latencyMs`, `droppedFrames` (this session), `ocrRoundMs` (the average text-reading round since the last reading, or the last one), `ocrRoundsPerSec`. Frame figures are zero when nothing is capturing. GPU use isn't measured.
 
 Notice codes sent by the engine: `failsafe_engaged`, `failsafe_released`, `pipeline_stalled`, `pipeline_recovered`, `component_crashed`, `source_lost`, `mod_selftest_failed`, `discord_updated_restart_needed`, `discord_repaired`, `discord_repair_failed`, `protection_off` (warn), `protection_on` (info), `protection_off_needs_confirm` (warn: the protection-off hotkey under Paranoid), `hotkey_locked` (warn: a protection-off or reveal hotkey while a PIN is set), `discord_show_locked` (warn: a locked Discord tried to show a DM or private channel). Restart-needed and repair-failed notices are re-sent to clients that connect later. Engine behaviour behind these: [engine.md](engine.md).
+
+## Browser extension
+
+The browser extension's native host (`veil-browser-host.exe`) connects with `hello {client: "browser"}`. A `browser` connection may call only these methods (anything else, `hello` aside, is `unauthorized`) and gets no event but `browserActive`. Everything else about it (limits, window matching, what the engine does with a report, privacy): [browser-extension.md](browser-extension.md).
+
+| Method | Params | Result | Notes |
+|---|---|---|---|
+| `browser.attach` | `browser, browserPid, extensionVersion` | `{active}` | First, once per connection. `browserPid`: the browser process that started the host (the host fills it in). `active`: protecting or practising now |
+| `browser.scan` | `blocks[{id, text, before, after, field}]` | `{hits[{block, start, end, category, confidence}]}` | The detectors over page text, with the user's config and secrets vault. Stateless: the engine keeps none of it. Offsets are UTF-16 units into `text`. Over the limits → `bad_request` |
+| `browser.page` | `BrowserPage` | — (notification) | What one window's active tab shows (CSS px), and `measuredAt` (the page's `Date.now()` when measured, 0 when not `ready`; the engine vouches only for a fresh report). Older `seq` dropped |
+| `browser.gone` | `window` | — (notification) | The window closed: its report is dropped |
+
+| Event | Data | When |
+|---|---|---|
+| `browserActive` | `{active}` | Protecting or practising started or stopped (to `browser` clients only) |
 
 ## PIN lock
 
@@ -222,6 +237,16 @@ The three hotkeys start unbound: binding one by default would take that key from
 
 The `spotlight` category is the Spotlight curtain: always on, never counted in `hiddenCount` or `byCategory`, label "Spotlight".
 
+### `stream.adaptiveDelay` and `stream.maxDelayMs`
+
+| Field | Values | Default |
+|---|---|---|
+| `stream.holdbackMs` | 0–1000: how long frames wait before viewers see them. With `adaptiveDelay` on, the shortest delay | by strictness: 50 / 100 / 200 |
+| `stream.adaptiveDelay` | move the delay up while checks take longer than `holdbackMs` (a busy PC, a long page being read) and back down once they're quick again, between `holdbackMs` and `maxDelayMs`. It measures how long changed content waits for its check; it costs nothing extra | `true` |
+| `stream.maxDelayMs` | `holdbackMs`–1000: the longest the adaptive delay may grow to. Stored clamped to that range | 400 |
+
+How the delay moves is in [capture.md](capture.md#adaptive-delay). The delay in use shows in `Status.latencyMs` (it includes it). Older config files without the fields load with the defaults, so the delay becomes adaptive after an update; `holdbackMs` keeps its meaning as the shortest delay.
+
 ### `stream.safeStart` and `stream.holdUntilClean`
 
 | Field | Values | Default |
@@ -265,9 +290,9 @@ Games and moving pictures. Older config files without the section load with the 
 
 | Field | Values | Default |
 |---|---|---|
-| `mode` | Game mode: while a game is the focused window, its moving picture is read every 2 s instead of every `performance.motionCheckMs` (no change when that is already 2 s or more, or 0 = every change). Text drawn straight onto the moving picture can take up to about 2.15 s to be covered | `false` |
+| `mode` | Game mode: while a game is the focused window, its moving picture is read every 2 s instead of every `performance.motionCheckMs` (no change when that is already 2 s or more, or 0 = every change). Text that moves with the picture can take up to about 2.15 s to be covered; text that comes to rest on it (chat, a killfeed) is read about four frames after it appears | `false` |
 | `hideHighlights` | While a game is the focused window, the highlight overlay is paused (with or without `mode`). The user's own screen only | `true` |
-| `skipMovingPictures` | Skip videos and gameplay: a playing video (a block of moving picture at least 192×128 px the pixels prove) and the focused game's moving picture aren't read while they keep moving, only once they hold still. Text that appears inside them can reach viewers unchecked | `false` |
+| `skipMovingPictures` | Skip videos and gameplay: a playing video (a block of moving picture at least 192×128 px the pixels prove) and the focused game's moving picture aren't read while they keep moving, only once they hold still. Text that moves with them can reach viewers unchecked; text that comes to rest on them (subtitles, chat) is still read about four frames after it appears | `false` |
 
 ### `reports`
 

@@ -1,6 +1,31 @@
 {
   "releases": [
     {
+      "version": "unreleased",
+      "highlights": [
+        {
+          "title": "A delay that keeps up with your PC",
+          "body": "When your PC is busy and checks take longer, the stream now waits a little longer so they still finish before viewers see anything, then eases back. You can turn it off or set the longest delay in Stream safety.",
+          "page": "safety"
+        },
+        {
+          "title": "Veil for your browser",
+          "body": "Add the Veil extension to Chrome, Edge, Brave, Opera or Vivaldi and Veil reads web pages straight from the browser: private things are found exactly, with far less work for your PC. Set it up under Browsers.",
+          "page": "integrations"
+        },
+        {
+          "title": "Lighter while you stream",
+          "body": "The \"Hidden by Veil\" labels on covers are drawn once and reused instead of every frame, so a stream with many covers uses less of your PC.",
+          "page": "appearance"
+        },
+        {
+          "title": "Chat and subtitles checked sooner",
+          "body": "Text that settles on top of a game or video, like a chat line, a killfeed or subtitles, is now checked as soon as it appears, even with game mode on or videos and gameplay skipped.",
+          "page": "performance"
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "highlights": [
         {

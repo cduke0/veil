@@ -154,6 +154,9 @@ pub enum Event {
     /// Discord's buttons were unlocked. Clients ask `lock.status` for what
     /// it means for their own connection.
     Lock(LockEvent),
+    /// Whether Veil is protecting or practising, so the browser extension
+    /// only works while it matters. The only event a `browser` client gets.
+    BrowserActive(BrowserActive),
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +260,18 @@ pub enum Call {
     /// Forget every saved value and delete the vault file (the Veil app only).
     #[serde(rename = "vault.clear")]
     VaultClear(Empty),
+    /// The browser extension's host introduces itself (`browser` clients).
+    #[serde(rename = "browser.attach")]
+    BrowserAttach(BrowserAttach),
+    /// Run the detectors over page text (`browser` clients). Stateless.
+    #[serde(rename = "browser.scan")]
+    BrowserScan(BrowserScan),
+    /// What one browser window's active tab shows (notification).
+    #[serde(rename = "browser.page")]
+    BrowserPage(BrowserPage),
+    /// A browser window closed (notification).
+    #[serde(rename = "browser.gone")]
+    BrowserGone(BrowserGone),
     /// The stream reports kept on this PC, newest first.
     #[serde(rename = "reports.list")]
     ReportsList(Empty),
@@ -353,6 +368,10 @@ impl Call {
             Call::VaultList(_) => "vault.list",
             Call::VaultRemove(_) => "vault.remove",
             Call::VaultClear(_) => "vault.clear",
+            Call::BrowserAttach(_) => "browser.attach",
+            Call::BrowserScan(_) => "browser.scan",
+            Call::BrowserPage(_) => "browser.page",
+            Call::BrowserGone(_) => "browser.gone",
             Call::ReportsList(_) => "reports.list",
             Call::ReportsGet(_) => "reports.get",
             Call::ReportsDelete(_) => "reports.delete",
@@ -385,6 +404,10 @@ pub enum ClientKind {
     Cli,
     Setup,
     Test,
+    /// The browser extension, through its native messaging host
+    /// (`veil-browser-host`). Can only call `browser.*` and only gets the
+    /// `browserActive` event.
+    Browser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -524,6 +547,193 @@ pub struct CssRect {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+}
+
+// ---------------------------------------------------------------------------
+// Browser extension (docs/browser-extension.md). Mirror:
+// browser/src/shared/protocol.ts.
+
+/// `browserActive` event: Veil is protecting or practising.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BrowserActive {
+    pub active: bool,
+}
+
+/// Which browser the extension runs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserKind {
+    Chrome,
+    Edge,
+    Brave,
+    Opera,
+    Vivaldi,
+    Chromium,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// First call of a `browser` connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserAttach {
+    #[serde(default)]
+    pub browser: BrowserKind,
+    /// The browser process that started the host (the host fills it in;
+    /// the extension sends 0). Its top-level windows are the candidates.
+    #[serde(default)]
+    pub browser_pid: u32,
+    #[serde(default)]
+    pub extension_version: String,
+}
+
+/// Page text to run the detectors over. Nothing of it is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BrowserScan {
+    pub blocks: Vec<BrowserBlock>,
+}
+
+/// One block of page text (a paragraph, a cell, an input's value).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BrowserBlock {
+    /// The extension's id for the block, echoed in hits.
+    pub id: u32,
+    pub text: String,
+    /// Up to 256 UTF-16 units of the text before it in document order
+    /// (labels such as "Password" in the cell to the left).
+    #[serde(default)]
+    pub before: String,
+    /// Up to 256 UTF-16 units of the text after it.
+    #[serde(default)]
+    pub after: String,
+    /// An input's or text area's value rather than page text.
+    #[serde(default)]
+    pub field: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct BrowserScanResult {
+    pub hits: Vec<BrowserHit>,
+}
+
+/// Something private in a block: UTF-16 offsets into its `text`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrowserHit {
+    pub block: u32,
+    pub start: u32,
+    pub end: u32,
+    pub category: Category,
+    pub confidence: f32,
+}
+
+/// `browser.attach` result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BrowserAttachResult {
+    pub active: bool,
+}
+
+/// A browser window as `chrome.windows` gives it (DIPs).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct BrowserWindow {
+    pub id: i64,
+    #[serde(default)]
+    pub left: f64,
+    #[serde(default)]
+    pub top: f64,
+    #[serde(default)]
+    pub width: f64,
+    #[serde(default)]
+    pub height: f64,
+    #[serde(default)]
+    pub focused: bool,
+    /// `normal`, `minimized`, `maximized`, `fullscreen`, ...
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub incognito: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct CssSize {
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A private item measured in the page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrowserPageHit {
+    pub rect: CssRect,
+    pub category: Category,
+    pub confidence: f32,
+}
+
+/// A password field measured in the page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BrowserPassword {
+    pub rect: CssRect,
+    /// Seen masked before and showing its value now.
+    #[serde(default)]
+    pub revealed: bool,
+}
+
+/// What one browser window's active tab shows. Rects are CSS pixels
+/// relative to the top frame's viewport.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserPage {
+    pub seq: u64,
+    pub window: BrowserWindow,
+    #[serde(default)]
+    pub tab: i64,
+    /// The tab's URL; local only, never logged.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The content script measured this tab's page.
+    #[serde(default)]
+    pub ready: bool,
+    /// Everything visible outside `media` is text the extension reported.
+    #[serde(default)]
+    pub complete: bool,
+    /// Wall clock (Unix ms) when the content script measured the page; 0
+    /// when not ready. Says how old the report is.
+    #[serde(default)]
+    pub measured_at: f64,
+    #[serde(default)]
+    pub dpr: f64,
+    #[serde(default)]
+    pub viewport: CssSize,
+    #[serde(default)]
+    pub hits: Vec<BrowserPageHit>,
+    #[serde(default)]
+    pub passwords: Vec<BrowserPassword>,
+    /// Areas the extension can't read (pictures, canvases, video, frames,
+    /// plugins): read by OCR as usual.
+    #[serde(default)]
+    pub media: Vec<CssRect>,
+}
+
+/// A browser window closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BrowserGone {
+    pub window: i64,
+}
+
+/// Limits the engine applies to browser messages.
+pub mod browser_limits {
+    /// UTF-16 units of one block's `text`.
+    pub const MAX_BLOCK_UNITS: usize = 20_000;
+    /// UTF-16 units of `before` / `after`.
+    pub const MAX_CONTEXT_UNITS: usize = 256;
+    /// Blocks per `browser.scan`.
+    pub const MAX_BLOCKS: usize = 400;
+    /// Bytes of text per `browser.scan`.
+    pub const MAX_SCAN_BYTES: usize = 256 * 1024;
+    pub const MAX_HITS: usize = 2_000;
+    pub const MAX_PASSWORDS: usize = 64;
+    pub const MAX_MEDIA: usize = 256;
+    /// A window whose report is older than this goes back to normal reading.
+    pub const STALE_MS: u64 = 2_500;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1436,9 +1646,15 @@ pub struct StreamReport {
     pub started_at: u64,
     pub ended_at: u64,
     pub duration_ms: u64,
-    /// Settings when the stream started.
+    /// Settings when the stream started. `holdback_ms` is the shortest
+    /// stream delay; with the adaptive delay on, `max_delay_ms` is the
+    /// longest it may grow to and `peak_delay_ms` the longest it reached.
     pub strictness: Strictness,
     pub holdback_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_delay_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_delay_ms: Option<u32>,
     /// Distinct things hidden (the session's "hidden" total).
     pub hidden_total: u32,
     /// The same, by kind. Sums to `hidden_total`.
@@ -2204,6 +2420,8 @@ mod tests {
             duration_ms: 120_000,
             strictness: Strictness::Balanced,
             holdback_ms: 100,
+            max_delay_ms: Some(400),
+            peak_delay_ms: Some(180),
             hidden_total: 2,
             by_category: by_category.clone(),
             peak_hidden: 2,
@@ -2474,12 +2692,48 @@ mod tests {
             Call::ConfigExport(Empty {}),
             Call::ConfigImportPreview(SettingsText::default()),
             Call::ConfigImport(SettingsText::default()),
+            Call::BrowserAttach(BrowserAttach {
+                browser: BrowserKind::default(),
+                browser_pid: 0,
+                extension_version: String::new(),
+            }),
+            Call::BrowserScan(BrowserScan::default()),
+            Call::BrowserPage(BrowserPage::default()),
+            Call::BrowserGone(BrowserGone::default()),
         ];
         for c in calls {
             let name = c.method();
             let v = serde_json::to_value(Request { id: None, call: c }).unwrap();
             assert_eq!(v["method"], name);
         }
+    }
+
+    #[test]
+    fn browser_page_wire_shape() {
+        let r: Request = serde_json::from_str(
+            r#"{"method":"browser.page","params":{"seq":3,"window":{"id":7,"left":0,"top":0,
+            "width":800,"height":600,"focused":true,"state":"normal","incognito":false},
+            "tab":9,"ready":true,"complete":true,"measuredAt":1765000000123.5,"dpr":1.25,
+            "viewport":{"w":640,"h":480},"hits":[],"passwords":[],"media":[]}}"#,
+        )
+        .unwrap();
+        let Call::BrowserPage(p) = r.call else {
+            panic!("not a page");
+        };
+        assert_eq!((p.seq, p.window.id, p.tab), (3, 7, 9));
+        assert!(p.ready && p.complete);
+        assert_eq!(p.measured_at, 1_765_000_000_123.5);
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["measuredAt"], 1_765_000_000_123.5);
+        // Older extensions leave it out: 0, nothing to vouch with.
+        let r: Request = serde_json::from_str(
+            r#"{"method":"browser.page","params":{"seq":1,"window":{"id":1}}}"#,
+        )
+        .unwrap();
+        let Call::BrowserPage(p) = r.call else {
+            panic!("not a page");
+        };
+        assert_eq!(p.measured_at, 0.0);
     }
 
     #[test]

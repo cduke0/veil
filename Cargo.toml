@@ -10,6 +10,7 @@ members = [
     "crates/veil-cli",
     "crates/veil-setup",
     "crates/veil-update",
+    "crates/veil-browser-host",
     "app/src-tauri",
 ]
 

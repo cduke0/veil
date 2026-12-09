@@ -10,12 +10,14 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
-    D3D11_BUFFER_DESC, D3D11_COMPARISON_NEVER, D3D11_CPU_ACCESS_WRITE,
-    D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE,
-    D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
-    ID3D11DepthStencilView, ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState,
-    ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
+    D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD,
+    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_NEVER,
+    D3D11_CPU_ACCESS_WRITE, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_WRITE_DISCARD,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SAMPLER_DESC,
+    D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilView,
+    ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+    ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGISurface;
@@ -142,6 +144,8 @@ pub struct Gfx {
     pub shaders: Shaders,
     cbuf: ID3D11Buffer,
     linear: ID3D11SamplerState,
+    /// Premultiplied alpha "over".
+    over: ID3D11BlendState,
 }
 
 impl Gfx {
@@ -173,10 +177,29 @@ impl Gfx {
         let mut linear = None;
         unsafe { gpu.device.CreateSamplerState(&sdesc, Some(&mut linear)) }
             .map_err(|e| dev_err("sampler", e))?;
+        let rt = D3D11_RENDER_TARGET_BLEND_DESC {
+            BlendEnable: true.into(),
+            SrcBlend: D3D11_BLEND_ONE,
+            DestBlend: D3D11_BLEND_INV_SRC_ALPHA,
+            BlendOp: D3D11_BLEND_OP_ADD,
+            SrcBlendAlpha: D3D11_BLEND_ONE,
+            DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA,
+            BlendOpAlpha: D3D11_BLEND_OP_ADD,
+            RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
+        };
+        let bdesc = D3D11_BLEND_DESC {
+            AlphaToCoverageEnable: false.into(),
+            IndependentBlendEnable: false.into(),
+            RenderTarget: [rt; 8],
+        };
+        let mut over = None;
+        unsafe { gpu.device.CreateBlendState(&bdesc, Some(&mut over)) }
+            .map_err(|e| dev_err("blend state", e))?;
         Ok(Self {
             shaders,
             cbuf: cbuf.ok_or_else(|| CaptureError::Device("constant buffer".into()))?,
             linear: linear.ok_or_else(|| CaptureError::Device("sampler".into()))?,
+            over: over.ok_or_else(|| CaptureError::Device("blend state".into()))?,
         })
     }
 
@@ -219,6 +242,20 @@ impl Gfx {
         srcs: [Option<&ID3D11ShaderResourceView>; 2],
         p: &Params,
     ) -> Result<(), CaptureError> {
+        self.draw_blended(gpu, rtv, viewport, ps, srcs, p, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_blended(
+        &self,
+        gpu: &Gpu,
+        rtv: &ID3D11RenderTargetView,
+        viewport: Rect,
+        ps: &ID3D11PixelShader,
+        srcs: [Option<&ID3D11ShaderResourceView>; 2],
+        p: &Params,
+        blend: Option<&ID3D11BlendState>,
+    ) -> Result<(), CaptureError> {
         if viewport.is_empty() {
             return Ok(());
         }
@@ -237,7 +274,7 @@ impl Gfx {
             ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None::<&ID3D11DepthStencilView>);
             ctx.RSSetViewports(Some(&[vp]));
             ctx.RSSetState(None::<&ID3D11RasterizerState>);
-            ctx.OMSetBlendState(None::<&ID3D11BlendState>, None, 0xffff_ffff);
+            ctx.OMSetBlendState(blend, None, 0xffff_ffff);
             ctx.IASetInputLayout(None::<&ID3D11InputLayout>);
             ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx.VSSetShader(&self.shaders.vs, None);
@@ -246,8 +283,31 @@ impl Gfx {
             ctx.PSSetSamplers(0, Some(&[Some(self.linear.clone())]));
             ctx.PSSetShaderResources(0, Some(&[srcs[0].cloned(), srcs[1].cloned()]));
             ctx.Draw(3, 0);
+            if blend.is_some() {
+                ctx.OMSetBlendState(None::<&ID3D11BlendState>, None, 0xffff_ffff);
+            }
         }
         Ok(())
+    }
+
+    /// Blend `layer` (premultiplied, the size of the target) over `viewport`
+    /// of `rtv`.
+    pub fn draw_over(
+        &self,
+        gpu: &Gpu,
+        rtv: &ID3D11RenderTargetView,
+        viewport: Rect,
+        layer: &ID3D11ShaderResourceView,
+    ) -> Result<(), CaptureError> {
+        self.draw_blended(
+            gpu,
+            rtv,
+            viewport,
+            &self.shaders.layer,
+            [Some(layer), None],
+            &Params::default(),
+            Some(&self.over),
+        )
     }
 
     /// Unbind everything that could alias a texture we're about to reuse.

@@ -84,6 +84,7 @@ pub struct OcrCatch<'a> {
     /// It was read because its content changed (not a recheck or refresh,
     /// whose things may have been on screen for a while).
     pub changed: bool,
+    /// The stream delay in use when the result came in.
     pub holdback_ms: u32,
     /// Areas covered as "checking" in the snapshot before this one.
     pub pending: &'a [Rect],
@@ -129,6 +130,9 @@ pub struct ReportBuilder {
     started_at: u64,
     strictness: Strictness,
     holdback_ms: u32,
+    max_delay_ms: Option<u32>,
+    /// The longest stream delay seen in use.
+    peak_delay_ms: u32,
     hidden_total: u32,
     by_category: BTreeMap<Category, u32>,
     peak_hidden: u32,
@@ -152,6 +156,8 @@ pub struct ReportStart<'a> {
     pub unix_ms: u64,
     pub strictness: Strictness,
     pub holdback_ms: u32,
+    /// The adaptive delay's ceiling, or `None` for a fixed delay.
+    pub max_delay_ms: Option<u32>,
     /// The capture's cumulative "checking" time now.
     pub checking_ms: u64,
 }
@@ -166,6 +172,8 @@ impl ReportBuilder {
             started_at: s.unix_ms,
             strictness: s.strictness,
             holdback_ms: s.holdback_ms,
+            max_delay_ms: s.max_delay_ms,
+            peak_delay_ms: s.holdback_ms,
             hidden_total: 0,
             by_category: BTreeMap::new(),
             peak_hidden: 0,
@@ -237,6 +245,11 @@ impl ReportBuilder {
 
     /// The capture's cumulative time with a "checking" cover on the stream
     /// (`PipelineStats::checking_ms`). A smaller value means a new pipeline.
+    /// The stream delay in use now.
+    pub fn delay(&mut self, delay_ms: u32) {
+        self.peak_delay_ms = self.peak_delay_ms.max(delay_ms);
+    }
+
     pub fn checking(&mut self, now_ms: u64, total_ms: u64) {
         let delta = if total_ms >= self.checking_seen {
             total_ms - self.checking_seen
@@ -322,6 +335,8 @@ impl ReportBuilder {
             duration_ms,
             strictness: self.strictness,
             holdback_ms: self.holdback_ms,
+            max_delay_ms: self.max_delay_ms,
+            peak_delay_ms: self.max_delay_ms.map(|_| self.peak_delay_ms),
             hidden_total: self.hidden_total,
             by_category: self.by_category,
             peak_hidden: self.peak_hidden,
@@ -593,16 +608,21 @@ mod tests {
         }
     }
 
-    fn start(now_ms: u64) -> ReportBuilder {
-        ReportBuilder::new(ReportStart {
+    fn start_args(now_ms: u64) -> ReportStart<'static> {
+        ReportStart {
             session_id: "00ab12cd",
             kind: StreamKind::GuildVoice,
             now_ms,
             unix_ms: 1_765_000_000_000,
             strictness: Strictness::Balanced,
             holdback_ms: 100,
+            max_delay_ms: None,
             checking_ms: 500,
-        })
+        }
+    }
+
+    fn start(now_ms: u64) -> ReportBuilder {
+        ReportBuilder::new(start_args(now_ms))
     }
 
     fn catch(read_ms: u64, pending: &[Rect]) -> OcrCatch<'_> {
@@ -613,6 +633,25 @@ mod tests {
             pending,
             held: false,
         }
+    }
+
+    #[test]
+    fn the_adaptive_delay_is_noted() {
+        let mut fixed = start(0);
+        fixed.delay(250);
+        let r = fixed.finish(1_000);
+        assert_eq!((r.max_delay_ms, r.peak_delay_ms), (None, None));
+
+        let mut b = ReportBuilder::new(ReportStart {
+            max_delay_ms: Some(400),
+            ..start_args(0)
+        });
+        let r = b.clone().finish(1_000);
+        assert_eq!(r.peak_delay_ms, Some(100), "never below the shortest");
+        b.delay(240);
+        b.delay(180);
+        let r = b.finish(2_000);
+        assert_eq!((r.max_delay_ms, r.peak_delay_ms), (Some(400), Some(240)));
     }
 
     #[test]
@@ -891,6 +930,7 @@ mod tests {
             unix_ms: started_at,
             strictness: Strictness::Paranoid,
             holdback_ms: 200,
+            max_delay_ms: None,
             checking_ms: 0,
         });
         let email = region(Category::Email, CandidateSource::Ocr, Rect::new(0, 0, 5, 5));

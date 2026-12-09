@@ -87,6 +87,11 @@ impl DirtyAccumulator {
         self.set.count()
     }
 
+    /// The waiting tiles.
+    pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.set.iter()
+    }
+
     /// Forget the waiting tiles `keep` says no to (they were checked in the
     /// meantime and need no reading).
     pub fn retain(&mut self, keep: impl Fn(usize) -> bool) {

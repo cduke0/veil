@@ -20,7 +20,12 @@
 //!   covered until checked is always read at once);
 //! - it isn't under a cover: a picture with something hidden on it is read
 //!   as usual, so a detection that is still there stays covered and one
-//!   that is gone takes its cover with it.
+//!   that is gone takes its cover with it;
+//! - nothing new has come to rest on it since it was last read
+//!   ([`Sweep::has_fresh_detail`], see [`crate::still`]): a line of chat, a
+//!   killfeed entry or a subtitle drawn straight onto the picture is read
+//!   about four frames after it appears (and twice more while it stays),
+//!   then the tile is held again while only the picture around it moves.
 //!
 //! Every other tile is read exactly as before (see sweep.rs, "Moving
 //! pictures"), and a held tile goes out the moment it holds still. While a
@@ -56,9 +61,13 @@ pub struct PaceMap {
     any: bool,
 }
 
-/// Of two paces for the same tile, the one that reads more.
+/// Of two paces for the same tile, the one that reads more. The
+/// extension's pace only holds a tile while the extension may vouch for it,
+/// so any other pace (which holds only moving pictures) reads more.
 fn more_reading(a: Pace, b: Pace) -> Pace {
     match (a, b) {
+        (Pace::Extension(x), Pace::Extension(y)) => Pace::Extension(x.min(y)),
+        (Pace::Extension(_), p) | (p, Pace::Extension(_)) => p,
         (Pace::Every(x), Pace::Every(y)) => Pace::Every(x.min(y)),
         (Pace::Every(x), _) | (_, Pace::Every(x)) => Pace::Every(x),
         (Pace::VideoAtRest, _) | (_, Pace::VideoAtRest) => Pace::VideoAtRest,
@@ -194,14 +203,20 @@ pub fn paced_hold(
 ) -> Option<bool> {
     let pace = match pace? {
         Pace::VideoAtRest if !in_video => return None,
+        // Any change, picture or not: the extension reads the page itself.
+        Pace::Extension(ms) => return Some(sweep.awaits_vouch(tile, now, u64::from(ms))),
         p => p,
     };
     if !sweep.is_picture(tile, now) {
         return None;
     }
+    if sweep.has_fresh_detail(tile, now) {
+        return Some(false);
+    }
     Some(match pace {
         Pace::Every(ms) => sweep.holds_with(tile, now, ms as u64, false),
         Pace::AtRest | Pace::VideoAtRest => !sweep.settled(tile, now),
+        Pace::Extension(_) => false,
     })
 }
 

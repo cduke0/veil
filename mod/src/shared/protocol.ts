@@ -93,7 +93,9 @@ export type EventMsg =
   /** The lifetime counter changed (a stream ended, or it was reset). */
   | { event: "lifetime"; data: LifetimeStats }
   /** The PIN lock changed (set, removed, locked, Discord unlocked): ask `lock.status` again. */
-  | { event: "lock"; data: { set: boolean } };
+  | { event: "lock"; data: { set: boolean } }
+  /** Protecting or practising started or stopped. The only event a `browser` client gets. */
+  | { event: "browserActive"; data: { active: boolean } };
 
 export type EventName = EventMsg["event"];
 export type EventData<E extends EventName> = Extract<EventMsg, { event: E }>["data"];
@@ -101,7 +103,8 @@ export type EventData<E extends EventName> = Extract<EventMsg, { event: E }>["da
 // ---------------------------------------------------------------------------
 // Methods
 
-export type ClientKind = "app" | "discord_mod" | "cli" | "setup" | "test";
+/** `browser`: the browser extension's native host; it may only call `browser.*` (docs/browser-extension.md). */
+export type ClientKind = "app" | "discord_mod" | "cli" | "setup" | "test" | "browser";
 export type DiscordChannel = "stable" | "ptb" | "canary" | "development" | "unknown";
 export type StreamKind = "standalone" | "dm" | "group_dm" | "guild_voice" | "stage" | "call" | "unknown";
 export type PickMode = "click" | "box";
@@ -321,6 +324,14 @@ export interface Params {
   "config.importPreview": { text: string };
   /** Import a settings file (sanitized like config.set; needs the PIN when locked). */
   "config.import": { text: string };
+  /** Browser extension only (`browser` clients), first on its connection. */
+  "browser.attach": BrowserAttach;
+  /** Browser extension only: run the detectors over page text. Stateless; nothing is kept. */
+  "browser.scan": { blocks: BrowserBlock[] };
+  /** Browser extension only (notification): what one window's active tab shows. */
+  "browser.page": BrowserPage;
+  /** Browser extension only (notification): the window closed. */
+  "browser.gone": { window: number };
 }
 
 export interface Results {
@@ -378,6 +389,72 @@ export interface Results {
   "config.export": { text: string };
   "config.importPreview": ImportPreview;
   "config.import": Config;
+  "browser.attach": { active: boolean };
+  "browser.scan": { hits: BrowserHit[] };
+  "browser.page": Record<string, never>;
+  "browser.gone": Record<string, never>;
+}
+
+// ---------------------------------------------------------------------------
+// Browser extension (docs/browser-extension.md; mirrored in browser/src/shared/protocol.ts)
+
+export type BrowserKind = "chrome" | "edge" | "brave" | "opera" | "vivaldi" | "chromium" | "other";
+
+export interface BrowserAttach {
+  browser: BrowserKind;
+  /** Filled in by the native host (the browser process that started it); the extension sends 0. */
+  browserPid: number;
+  extensionVersion: string;
+}
+
+/** One block of page text. `text` ≤ 20 000 UTF-16 units, `before`/`after` ≤ 256 (neighbouring text, for labels). */
+export interface BrowserBlock {
+  id: number;
+  text: string;
+  before: string;
+  after: string;
+  /** An input's value. */
+  field: boolean;
+}
+
+/** UTF-16 offsets into the block's `text`. */
+export interface BrowserHit {
+  block: number;
+  start: number;
+  end: number;
+  category: Category;
+  confidence: number;
+}
+
+/** A browser window as `chrome.windows` gives it (DIPs). */
+export interface BrowserWindow {
+  id: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  focused: boolean;
+  state: string;
+  incognito: boolean;
+}
+
+/** What one window's active tab shows. Rects are CSS px relative to the top frame's viewport. */
+export interface BrowserPage {
+  seq: number;
+  window: BrowserWindow;
+  tab: number;
+  url?: string;
+  /** The content script measured this tab's page. */
+  ready: boolean;
+  /** Everything visible outside `media` is text the extension reported. */
+  complete: boolean;
+  /** Wall clock (Unix ms) when the content script measured the page; 0 when not ready. */
+  measuredAt: number;
+  dpr: number;
+  viewport: { w: number; h: number };
+  hits: { rect: CssRect; category: Category; confidence: number }[];
+  passwords: { rect: CssRect; revealed: boolean }[];
+  media: CssRect[];
 }
 
 /** Whole windows of one private kind. `ids` are opaque, for `safeStart.hide`, and may be fewer than `count`. */
@@ -562,9 +639,13 @@ export interface StreamReport {
   startedAt: number;
   endedAt: number;
   durationMs: number;
-  /** Settings when the stream started. */
+  /** Settings when the stream started. `holdbackMs` is the shortest stream delay. */
   strictness: Strictness;
   holdbackMs: number;
+  /** With the adaptive delay on: the longest it may grow to. */
+  maxDelayMs?: number;
+  /** With the adaptive delay on: the longest it reached. */
+  peakDelayMs?: number;
   hiddenTotal: number;
   /** Sums to `hiddenTotal`. */
   byCategory: Partial<Record<Category, number>>;

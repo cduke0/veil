@@ -57,6 +57,8 @@ pub trait FramePipeline: Send + Sync {
     /// (`Pipeline::changed_reveals`); `None` when capture didn't answer.
     fn changed_reveals(&self) -> Option<Vec<u64>>;
     fn mark_verified(&self, frame: FrameId, rects: &[Rect]);
+    /// The browser extension read `rects` (desktop) as of `at_ms`.
+    fn vouch(&self, at_ms: u64, rects: &[Rect]);
     fn set_options(&self, options: PipelineOptions);
     fn set_panic(&self, on: bool);
     fn set_paused(&self, on: bool);
@@ -112,6 +114,12 @@ pub trait Sensor: Send + Sync {
     fn set_vault(&self, vault: Option<Arc<VaultMatcher>>);
     fn set_scope(&self, scope: Option<Rect>, shared_window: Option<WindowId>);
     fn set_own_windows(&self, windows: Vec<WindowId>);
+    /// Browser windows the extension reports on: UI Automation leaves them
+    /// alone.
+    fn set_extension_windows(&self, windows: Vec<WindowId>);
+    /// When a top-level window last appeared, went, moved or came to the
+    /// front (engine clock); `u64::MAX` when that isn't known.
+    fn last_window_change_ms(&self) -> u64;
     /// False while a previously submitted frame hasn't been taken yet; the
     /// engine then leaves new frames in capture's queue (capture accumulates
     /// dirty areas, so nothing is lost).
@@ -361,6 +369,10 @@ impl FramePipeline for HostedPipeline {
         self.host.query(QUERY_TIMEOUT, |p| p.changed_reveals())
     }
 
+    fn vouch(&self, at_ms: u64, rects: &[Rect]) {
+        let rects = rects.to_vec();
+        self.host.exec(move |p| p.vouch(at_ms, &rects));
+    }
     fn mark_verified(&self, frame: FrameId, rects: &[Rect]) {
         let rects = rects.to_vec();
         self.host.exec(move |p| p.mark_verified(frame, &rects));
@@ -492,6 +504,21 @@ impl Sensor for HostedSense {
                 s.set_own_windows(windows)
             }
         });
+    }
+
+    fn set_extension_windows(&self, windows: Vec<WindowId>) {
+        self.host.exec(move |s| {
+            if let Some(s) = s {
+                s.set_extension_windows(windows)
+            }
+        });
+    }
+
+    fn last_window_change_ms(&self) -> u64 {
+        if self.host.crashed() {
+            return u64::MAX;
+        }
+        veil_sense::last_window_change_ms()
     }
 
     fn ready_for_frame(&self) -> bool {

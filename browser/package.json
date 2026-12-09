@@ -1,0 +1,20 @@
+{
+  "name": "@veil/browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Veil's browser extension for Chromium browsers: reads pages from the inside for the engine",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

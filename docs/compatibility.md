@@ -13,7 +13,7 @@ All of this is implemented in `crates/veil-inject` (discovery, detection, inject
 | Canary | `%LOCALAPPDATA%\DiscordCanary` | `DiscordCanary.exe` | ✅ |
 | Development | `%LOCALAPPDATA%\DiscordDevelopment` | `DiscordDevelopment.exe` | ✅ |
 | Vesktop / Legcord (web Discord in Electron) | own folders | | not yet: no automatic Go Live. Share "Veil — Protected Stream" by hand. Planned: a different capture path (WebRTC `getDisplayMedia`), same engine |
-| Browser Discord | — | | not yet: share "Veil — Protected Stream" by hand. Planned: a browser extension, same engine |
+| Browser Discord | — | | not yet: no automatic Go Live. Share "Veil — Protected Stream" by hand. The Veil browser extension already reads the page's text for the engine ([browser-extension.md](browser-extension.md)); swapping Go Live from it is planned |
 
 How an install is found:
 
@@ -87,10 +87,10 @@ The same code (`veil_inject::install::install`) runs for `VeilSetup.exe`, `veil-
 
 1. Closes Veil's own engine and app if they're running from the install folder (asks politely, then ends them after 3 s).
 2. Copies the bundle into `%LOCALAPPDATA%\Veil\app` (staged in `app.new`, then swapped in; if the old folder is locked it falls back to replacing files one by one):
-   `Veil.exe` (if this build has the app), `veil-engine.exe`, `veil-cli.exe`, `VeilSetup.exe` (a copy without the payload, used as the uninstaller), `mod\main.js preload.js renderer.js renderer.css`.
+   `Veil.exe` (if this build has the app), `veil-engine.exe`, `veil-cli.exe`, `VeilSetup.exe` (a copy without the payload, used as the uninstaller), `mod\main.js preload.js renderer.js renderer.css`, and, when the build has them, `veil-browser-host.exe` and the built browser extension `browser\manifest.json background.js content.js`.
 3. Writes `%LOCALAPPDATA%\Veil\install.json`.
 4. Turns on the Discord integration for every build found (or only `--channel` ones), injects the loader, saves `integrations.json`. Skipped with `--no-discord` / `/nodiscord` / the unticked checkbox.
-5. Registers repair at login: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `VeilEngine` = `"...\veil-engine.exe" --background`.
+5. Registers repair at login: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `VeilEngine` = `"...\veil-engine.exe" --background`. With `veil-browser-host.exe` installed, also registers the browser extension's native messaging host: writes `%LOCALAPPDATA%\Veil\browser\com.veil.bridge.json` and points `HKCU\Software\{Google\Chrome, Microsoft\Edge, BraveSoftware\Brave-Browser, Chromium}\NativeMessagingHosts\com.veil.bridge` at it ([browser-extension.md](browser-extension.md#native-messaging-host)). A failure there is a warning, not a failed install.
 6. Adds the Apps & features entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Veil`: `DisplayName`, `DisplayVersion`, `Publisher`, `DisplayIcon`, `UninstallString` (`"...\VeilSetup.exe" /uninstall`), `QuietUninstallString` (`"...\VeilSetup.exe" /S /uninstall`), `InstallLocation`, `EstimatedSize`, `NoModify`, `NoRepair`.
 7. Adds `Veil.lnk` to the Start menu (`Programs`) if the build has `Veil.exe`.
 8. Starts `veil-engine.exe --background`.
@@ -124,7 +124,7 @@ A `VeilSetup.exe` built without a payload installs from the Veil files next to i
 
 ### Uninstall
 
-From Apps & features, `VeilSetup.exe /uninstall`, or `veil-cli uninstall`. It closes Veil's engine and app, removes Veil's line from every version of every Discord build (other mods' lines and files untouched), removes the `Run` value (and its `StartupApproved` twin), the Apps & features entry and the shortcut, deletes `install.json`, `integrations.json`, `engine.json` and the whole `%LOCALAPPDATA%\Veil` folder. Your settings in `%APPDATA%\Veil` are kept unless you tick "remove my settings" (`/purge`, `--purge-settings`). If a running Discord had Veil loaded, setup offers to restart it. An uninstaller running from inside the install folder moves its own exe to `%TEMP%` first so the folder can be deleted; the next install cleans that up.
+From Apps & features, `VeilSetup.exe /uninstall`, or `veil-cli uninstall`. It closes Veil's engine and app, removes Veil's line from every version of every Discord build (other mods' lines and files untouched), removes the `Run` value (and its `StartupApproved` twin), the Apps & features entry, the browser extension's `NativeMessagingHosts` keys and manifest, and the shortcut, deletes `install.json`, `integrations.json`, `engine.json` and the whole `%LOCALAPPDATA%\Veil` folder. Your settings in `%APPDATA%\Veil` are kept unless you tick "remove my settings" (`/purge`, `--purge-settings`). If a running Discord had Veil loaded, setup offers to restart it. An uninstaller running from inside the install folder moves its own exe to `%TEMP%` first so the folder can be deleted; the next install cleans that up.
 
 ### veil-cli.exe
 
@@ -171,6 +171,6 @@ Automated tests cover all of the above on synthetic fixtures. Before a release, 
 **Uninstall**
 - [ ] Apps & features shows "Veil" with version, publisher and icon. Uninstall from there: the confirmation page appears; leave "remove my settings" unticked.
 - [ ] Every `app-*\modules\discord_desktop_core-*\...\index.js` has no `veil-loader` line and no `.veil.bak` file; Vencord/BD files are unchanged and still work.
-- [ ] `%LOCALAPPDATA%\Veil` is gone, `%APPDATA%\Veil\config.json` is still there, the `VeilEngine` Run value and the Start menu shortcut are gone.
+- [ ] `%LOCALAPPDATA%\Veil` is gone, `%APPDATA%\Veil\config.json` is still there, the `VeilEngine` Run value, the four `NativeMessagingHosts\com.veil.bridge` keys and the Start menu shortcut are gone.
 - [ ] `VeilSetup.exe /S /uninstall /purge` on a second install also removes `%APPDATA%\Veil`.
 - [ ] Silent install `VeilSetup.exe /S` works and doesn't restart a running Discord.

@@ -237,6 +237,10 @@ pub fn veil_bundle(dir: &Path, with_app: bool) -> PathBuf {
     w(&dir.join("veil-cli.exe"), b"cli stub");
     if with_app {
         w(&dir.join("Veil.exe"), b"app stub");
+        w(&dir.join("veil-browser-host.exe"), b"browser host stub");
+        for f in ["manifest.json", "background.js", "content.js"] {
+            w(&dir.join("browser").join(f), b"{}");
+        }
     }
     mod_bundle(&dir.join("mod"));
     dir.to_path_buf()

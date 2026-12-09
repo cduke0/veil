@@ -2,10 +2,13 @@
 //!
 //! A compute shader compares the new frame with the previous kept frame, one
 //! thread group per 64x64 tile, and writes the number of changed pixels per
-//! tile, plus the frame's motion signatures (one per 64-pixel row and column
-//! segment, see [`crate::motion`]). Only that buffer (516 bytes per tile,
-//! ~260 KB at 1080p) is read back, through a small pool of staging buffers so
-//! the CPU rarely waits.
+//! tile, how many pixels of detail came to rest in it (see
+//! [`crate::still`]; the shader keeps every pixel's count of still
+//! comparisons on the GPU, half a byte a pixel), plus the frame's motion
+//! signatures (one per 64-pixel row and column segment, see
+//! [`crate::motion`]). Only that buffer (520 bytes per tile, ~265 KB at
+//! 1080p) is read back, through a small pool of staging buffers so the CPU
+//! rarely waits.
 
 use std::collections::VecDeque;
 
@@ -23,6 +26,7 @@ use super::device::{Gpu, dev_err};
 use super::gfx::{Gfx, Params};
 use crate::CaptureError;
 use crate::motion::Sigs;
+use crate::still::fresh_tiles;
 use crate::tiles::TileGrid;
 
 const STAGING_POOL: usize = 8;
@@ -36,6 +40,9 @@ pub struct DiffResult {
     pub changed: Vec<usize>,
     /// How many pixels changed in each of `changed`'s tiles.
     pub counts: Vec<u32>,
+    /// Tiles, changed or not, with fresh still detail: something new came
+    /// to rest in them ([`crate::still`]).
+    pub fresh: Vec<usize>,
     /// The frame's motion signatures.
     pub sigs: Sigs,
 }
@@ -44,6 +51,8 @@ pub struct TileDiff {
     grid: TileGrid,
     uav: ID3D11UnorderedAccessView,
     out: ID3D11Buffer,
+    /// Every pixel's count of still comparisons (see the shader).
+    still: ID3D11UnorderedAccessView,
     staging: Vec<ID3D11Buffer>,
     free: Vec<usize>,
     /// (frame, prev, staging slot)
@@ -78,9 +87,15 @@ fn buffer(gpu: &Gpu, bytes: u32, staging: bool) -> Result<ID3D11Buffer, CaptureE
 }
 
 impl TileDiff {
-    /// Elements in the output buffer: counts, then row and column signatures.
+    /// Elements in the output buffer: changed pixels and pixels of detail
+    /// that came to rest per tile, then row and column signatures.
     fn elements(grid: &TileGrid) -> usize {
-        grid.len() + 2 * Sigs::buffer_len(grid)
+        2 * grid.len() + 2 * Sigs::buffer_len(grid)
+    }
+
+    /// Elements in the still buffer: two per 4x4 block of pixels.
+    fn still_elements(grid: &TileGrid) -> usize {
+        grid.len() * 16 * 16 * 2
     }
 
     pub fn new(gpu: &Gpu, grid: TileGrid) -> Result<Self, CaptureError> {
@@ -92,6 +107,16 @@ impl TileDiff {
                 .CreateUnorderedAccessView(&out, None, Some(&mut uav))
         }
         .map_err(|e| dev_err("tile UAV", e))?;
+        let still_buf = buffer(gpu, (Self::still_elements(&grid).max(1) * 4) as u32, false)?;
+        let mut still = None;
+        unsafe {
+            gpu.device
+                .CreateUnorderedAccessView(&still_buf, None, Some(&mut still))
+        }
+        .map_err(|e| dev_err("still UAV", e))?;
+        let still = still.ok_or_else(|| CaptureError::Device("still UAV".into()))?;
+        // Every pixel starts as just changed.
+        unsafe { gpu.context.ClearUnorderedAccessViewUint(&still, &[0; 4]) };
         let staging = (0..STAGING_POOL)
             .map(|_| buffer(gpu, bytes, true))
             .collect::<Result<Vec<_>, _>>()?;
@@ -99,6 +124,7 @@ impl TileDiff {
             grid,
             uav: uav.ok_or_else(|| CaptureError::Device("tile UAV".into()))?,
             out,
+            still,
             free: (0..staging.len()).rev().collect(),
             staging,
             pending: VecDeque::new(),
@@ -146,11 +172,11 @@ impl TileDiff {
             ctx.CSSetShader(&gfx.shaders.tile_diff, None);
             ctx.CSSetConstantBuffers(0, Some(&[Some(gfx.constant_buffer().clone())]));
             ctx.CSSetShaderResources(0, Some(&[Some(cur.clone()), Some(prev.clone())]));
-            let uavs = [Some(self.uav.clone())];
-            ctx.CSSetUnorderedAccessViews(0, 1, Some(uavs.as_ptr()), None);
+            let uavs = [Some(self.uav.clone()), Some(self.still.clone())];
+            ctx.CSSetUnorderedAccessViews(0, 2, Some(uavs.as_ptr()), None);
             ctx.Dispatch(self.grid.cols, self.grid.rows, 1);
-            let none: [Option<ID3D11UnorderedAccessView>; 1] = [None];
-            ctx.CSSetUnorderedAccessViews(0, 1, Some(none.as_ptr()), None);
+            let none: [Option<ID3D11UnorderedAccessView>; 2] = [None, None];
+            ctx.CSSetUnorderedAccessViews(0, 2, Some(none.as_ptr()), None);
             ctx.CSSetShaderResources(0, Some(&[None, None]));
             ctx.CopyResource(&self.staging[slot], &self.out);
         }
@@ -208,9 +234,10 @@ impl TileDiff {
                 counts.push(*c);
             }
         }
+        let fresh = fresh_tiles(&all[n..2 * n]);
         let sigs = Sigs {
-            rows: all[n..n + s].to_vec(),
-            cols: all[n + s..n + 2 * s].to_vec(),
+            rows: all[2 * n..2 * n + s].to_vec(),
+            cols: all[2 * n + s..2 * n + 2 * s].to_vec(),
         };
         unsafe { gpu.context.Unmap(buf, 0) };
         self.pending.pop_front();
@@ -220,6 +247,7 @@ impl TileDiff {
             prev,
             changed,
             counts,
+            fresh,
             sigs,
         }))
     }
@@ -302,5 +330,55 @@ mod tests {
         )
         .expect("move");
         assert_eq!((m.dx, m.dy), (0, -17));
+    }
+
+    #[test]
+    #[ignore = "manual Windows integration test (GPU)"]
+    fn gpu_still_detail_matches_the_cpu_reference() {
+        use crate::still::tests::{draw_text, moving};
+        use crate::still::{StillMap, fresh_tiles};
+        let gpu = Gpu::new().expect("gpu");
+        let gfx = Gfx::new(&gpu).expect("gfx");
+        // Partial tiles on both edges, text against the last column and row.
+        let (w, h) = (300, 210);
+        let grid = TileGrid::new(w, h, 64);
+        let frames: Vec<CpuImage> = (0..12)
+            .map(|f| {
+                let mut img = moving(w, h, f);
+                if f >= 2 {
+                    draw_text(&mut img, 70, 20, 40);
+                }
+                if f >= 3 {
+                    draw_text(&mut img, 262, 197, 38);
+                }
+                img
+            })
+            .collect();
+        let views: Vec<_> = frames.iter().map(|f| upload(&gpu, f)).collect();
+        let mut diff = TileDiff::new(&gpu, grid).expect("diff");
+        let mut cpu = StillMap::new(w, h);
+        let mut fresh_at = Vec::new();
+        for k in 1..frames.len() {
+            let mut done = diff
+                .dispatch(
+                    &gpu,
+                    &gfx,
+                    &views[k],
+                    &views[k - 1],
+                    k as FrameId,
+                    k as FrameId - 1,
+                )
+                .expect("dispatch");
+            done.extend(diff.poll(&gpu, Some(FrameId::MAX)).expect("poll"));
+            assert_eq!(done.len(), 1);
+            let want = fresh_tiles(&cpu.step(&frames[k], &frames[k - 1], &grid));
+            assert_eq!(done[0].fresh, want, "comparison {k}");
+            if !want.is_empty() {
+                fresh_at.push((k, want));
+            }
+        }
+        // Each line once, four comparisons after it showed.
+        let corner = grid.index(grid.cols - 1, grid.rows - 1);
+        assert_eq!(fresh_at, vec![(6, vec![1]), (7, vec![corner])]);
     }
 }

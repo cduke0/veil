@@ -36,7 +36,7 @@ fn code(r: Result<Value, ApiError>) -> ErrorCode {
     r.expect_err("expected an error").code
 }
 
-fn start_params(real: &str, output: Option<String>, kind: StreamKind) -> SessionStart {
+pub(super) fn start_params(real: &str, output: Option<String>, kind: StreamKind) -> SessionStart {
     SessionStart {
         real_source_id: real.into(),
         source_name: None,

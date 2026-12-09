@@ -10,6 +10,7 @@ use veil_protocol::DiscordChannel;
 
 use crate::Shared;
 use crate::args::LaunchArgs;
+use crate::browser::{self, BrowserIntegration};
 use crate::engine::{ConnectionInfo, Engine};
 use crate::error::CallError;
 use crate::integrations::{self, DiscordIntegration};
@@ -118,6 +119,16 @@ pub async fn integrations_repair(channel: DiscordChannel) -> Result<DiscordInteg
 #[tauri::command]
 pub async fn integrations_restart_discord(channel: DiscordChannel) -> Result<(), CallError> {
     blocking(move || integrations::restart_discord(channel)).await
+}
+
+#[tauri::command]
+pub async fn integrations_browser() -> Result<BrowserIntegration, CallError> {
+    blocking(|| Ok(browser::status())).await
+}
+
+#[tauri::command]
+pub async fn integrations_browser_connect() -> Result<BrowserIntegration, CallError> {
+    blocking(browser::connect).await
 }
 
 /// The practice sheet: a page of obviously fake private details
@@ -343,6 +354,7 @@ pub async fn open_external(target: String) -> Result<(), CallError> {
             let _ = std::fs::create_dir_all(&dir);
             dir.into_os_string()
         }
+        "browser_extension_folder" => blocking(browser::extension_dir).await?.into_os_string(),
         _ => return Err(CallError::bad_request("Unknown link.")),
     };
     blocking(move || open_path(&path)).await

@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     The version's source of truth is [workspace.package] in Cargo.toml; the crates
-    inherit it. app/package.json and mod/package.json carry their own copy, and a
+    inherit it. app/package.json, mod/package.json and browser/package.json carry
+    their own copy (the extension's manifest.json gets it at build time), and a
     tauri.conf.json may carry one (without it, Tauri uses the Cargo version).
     scripts/lib/versions.ps1 finds them from the Cargo and pnpm workspace lists,
     so a new crate or package is covered without changing this script. Release

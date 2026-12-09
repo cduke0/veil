@@ -64,6 +64,8 @@ pub struct StatsTracker {
     checking_ms: u64,
     /// Work counters, bumped directly by the compose thread.
     pub work: WorkCounters,
+    /// The stream delay in use, set by the compose thread.
+    pub delay_ms: u32,
 }
 
 const WINDOW_MS: u64 = 1000;
@@ -150,6 +152,7 @@ impl StatsTracker {
                 self.checking_since
                     .map_or(0, |since| now_ms.saturating_sub(since)),
             ),
+            delay_ms: self.delay_ms,
         }
     }
 }

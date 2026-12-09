@@ -300,9 +300,10 @@ enum Follow {
 fn follow(source: CandidateSource) -> Follow {
     match source {
         CandidateSource::Ocr => Follow::Move,
-        CandidateSource::Uia | CandidateSource::UiaText | CandidateSource::DiscordDom => {
-            Follow::Both
-        }
+        CandidateSource::Uia
+        | CandidateSource::UiaText
+        | CandidateSource::DiscordDom
+        | CandidateSource::Browser => Follow::Both,
         CandidateSource::Window | CandidateSource::Manual => Follow::Stay,
     }
 }
@@ -871,6 +872,14 @@ impl TemporalModel {
     }
 
     /// When `frame` was captured, if remembered.
+    /// The newest frame captured at or before `ms` (engine clock).
+    pub fn frame_at_or_before(&self, ms: u64) -> Option<FrameId> {
+        let i = self.times.partition_point(|&(_, t)| t <= ms);
+        i.checked_sub(1)
+            .and_then(|i| self.times.get(i))
+            .map(|&(f, _)| f)
+    }
+
     pub fn frame_time(&self, frame: FrameId) -> Option<u64> {
         let i = self.times.partition_point(|&(f, _)| f < frame);
         self.times

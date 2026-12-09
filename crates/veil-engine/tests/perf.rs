@@ -1003,7 +1003,7 @@ fn cpu_and_reaction_time_per_workload() {
             per_s("an_px_refresh") / 1e6,
         );
         println!(
-            "   changes per second: {:.0} comparisons ({:.0} scrolled), {:.0} tiles changed, {:.0} pointer only, {:.0} to read ({:.0} in moving content, {:.0} proven pictures); tiles sent: {:.0} ordinary, {:.0} moving, {:.0} come to rest",
+            "   changes per second: {:.0} comparisons ({:.0} scrolled), {:.0} tiles changed, {:.0} pointer only, {:.0} to read ({:.0} in moving content, {:.0} proven pictures, {:.1} with something new at rest); tiles sent: {:.0} ordinary, {:.0} moving, {:.0} come to rest",
             per_s("diffs"),
             per_s("diffs_moved"),
             per_s("tiles_changed"),
@@ -1011,6 +1011,7 @@ fn cpu_and_reaction_time_per_workload() {
             per_s("tiles_to_read"),
             per_s("tiles_animated"),
             per_s("tiles_picture"),
+            per_s("tiles_fresh"),
             per_s("sent_plain"),
             per_s("sent_moving"),
             per_s("sent_rested"),

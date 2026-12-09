@@ -4725,6 +4725,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "veil-browser-host"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "veil-protocol",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "veil-capture"
 version = "0.1.0"
 dependencies = [

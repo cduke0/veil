@@ -116,6 +116,15 @@ jobs:
       - name: Mod build
         run: pnpm --filter @veil/mod build
 
+      - name: Browser extension typecheck
+        run: pnpm --filter @veil/browser typecheck
+
+      - name: Browser extension tests
+        run: pnpm --filter @veil/browser test
+
+      - name: Browser extension build
+        run: pnpm --filter @veil/browser build
+
   installer:
     name: Installer
     # Main and manual runs only: a release build is too slow for every pull request.

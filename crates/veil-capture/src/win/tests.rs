@@ -427,6 +427,19 @@ fn end_to_end_compose_of_synthetic_window() {
         labelled.is_some(),
         "label pill expected in the middle of the cover"
     );
+    // Later frames reuse the drawn label: still there, the same pixels, and
+    // nothing but the pill drawn over the cover.
+    let first = labelled.expect("labelled frame");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let again = wait_output(&gpu, &out_cap, &src, 3000, |img| {
+        close(at(img, 0.05, 0.05), [255, 0, 255]) && close(at(img, 0.45, 0.05), [255, 0, 255])
+    })
+    .expect("cover with its label on a later frame");
+    assert_eq!(
+        at(&again, 0.25, 0.25),
+        at(&first, 0.25, 0.25),
+        "the label is drawn the same on every frame"
+    );
 
     // Unverified pending area: the whole source changed at its first frame and
     // nothing was verified, so a pending area over the bottom-right is covered.

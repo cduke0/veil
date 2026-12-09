@@ -260,6 +260,20 @@ impl Sense {
         self.shared.notify_tracker(shared::TrackerMsg::Refresh);
     }
 
+    /// Browser windows the Veil browser extension reports on right now. UI
+    /// Automation leaves them alone (no address-bar reads, password-field
+    /// scans or app-text reads): the engine takes their address, private
+    /// mode, password fields and page text from the extension instead, so
+    /// the browser can keep its accessibility tree off. OCR still reads
+    /// them. Send an empty list when the extension stops reporting.
+    pub fn set_extension_windows(&self, windows: Vec<WindowId>) {
+        let next: std::collections::HashSet<WindowId> = windows.into_iter().collect();
+        if **self.shared.extension.read() == next {
+            return;
+        }
+        *self.shared.extension.write() = Arc::new(next);
+    }
+
     /// Pixels to OCR. Latest wins if OCR is busy (the capture side accumulates
     /// dirty areas, so nothing is skipped).
     pub fn submit_frame(&self, frame: AnalysisFrame) {
@@ -345,6 +359,22 @@ impl Sense {
 impl Drop for Sense {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+/// When a top-level window last appeared, went, moved, was minimized or
+/// restored, or came to the front (`veil_core::clock`; a title change
+/// doesn't count), as the running [`Sense`]'s window tracker saw it.
+/// `u64::MAX` when that isn't known (no scope set, or Windows refused some of
+/// the event hooks): assume it was just now.
+pub fn last_window_change_ms() -> u64 {
+    #[cfg(windows)]
+    {
+        win::last_window_change_ms()
+    }
+    #[cfg(not(windows))]
+    {
+        u64::MAX
     }
 }
 

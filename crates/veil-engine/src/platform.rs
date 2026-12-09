@@ -43,6 +43,31 @@ pub trait Platform: Send + Sync {
         let _ = hwnd;
         false
     }
+    /// Where a browser shows pages: for each visible top-level window of
+    /// `pid`, its biggest visible page widget (Chromium's
+    /// `Chrome_RenderWidgetHostHWND`) and that widget's client area on the
+    /// desktop. Geometry only.
+    fn browser_pages(&self, pid: u32) -> Vec<BrowserPageArea> {
+        let _ = pid;
+        Vec::new()
+    }
+    /// A window's client area on the desktop.
+    fn client_rect(&self, hwnd: u64) -> Option<Rect> {
+        let _ = hwnd;
+        None
+    }
+    /// DPI of the monitor a window is on (96 is 100%).
+    fn window_dpi(&self, hwnd: u64) -> Option<u32> {
+        let _ = hwnd;
+        None
+    }
+    /// Every visible top-level window above `hwnd` right now, topmost ones
+    /// included (cloaked ones and ones kept out of captures left out): its
+    /// bounds and process. `None` when that can't be told.
+    fn windows_above(&self, hwnd: u64) -> Option<Vec<(Rect, u32)>> {
+        let _ = hwnd;
+        None
+    }
     /// CPU time and working set of these processes and every process they
     /// started (a root's tree never includes another root's), for the
     /// performance meter. Processes that can't be read are left out.
@@ -50,6 +75,19 @@ pub trait Platform: Send + Sync {
         let _ = roots;
         Vec::new()
     }
+}
+
+/// One browser window's page area (see [`Platform::browser_pages`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrowserPageArea {
+    /// The top-level window.
+    pub window: u64,
+    /// The page widget inside it.
+    pub widget: u64,
+    /// The widget's client area, desktop pixels.
+    pub rect: Rect,
+    /// The top-level window's visible bounds.
+    pub window_rect: Rect,
 }
 
 /// The processes under `roots` in a process list of `(pid, parent pid)`:
@@ -162,23 +200,26 @@ mod win {
         GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
     };
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetSystemMetrics, GetWindow,
-        GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-        GetWindowThreadProcessId, IsWindow, IsWindowVisible, MONITORINFOF_PRIMARY,
-        SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-        SW_SHOWMINNOACTIVE, ShowWindowAsync, WDA_EXCLUDEFROMCAPTURE, WS_EX_APPWINDOW,
-        WS_EX_TOOLWINDOW,
+        EnumChildWindows, EnumWindows, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
+        GetClientRect, GetSystemMetrics, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW,
+        GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+        MONITORINFOF_PRIMARY, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN, SW_SHOWMINNOACTIVE, ShowWindowAsync, WDA_EXCLUDEFROMCAPTURE,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     };
     use windows::core::{BOOL, PWSTR};
 
-    use super::Platform;
+    use super::{BrowserPageArea, Platform};
     use crate::perf::ProcSample;
     use crate::winutil::{OwnedHandle, from_wide, hwnd, hwnd_id};
     use veil_protocol::ProcessKind;
 
     /// Most processes the performance meter reads per sample.
     const MAX_PROCESSES: usize = 64;
+    /// Most windows `windows_above` walks past before giving up.
+    const MAX_ABOVE: usize = 2048;
 
     /// Shell surfaces that are never worth sharing on their own.
     const SHELL_CLASSES: &[&str] = &[
@@ -213,6 +254,17 @@ mod win {
         let list = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
         list.push(h);
         BOOL(1)
+    }
+
+    /// A window's client area on the desktop.
+    fn client_rect_of(h: HWND) -> Option<Rect> {
+        let mut r = RECT::default();
+        unsafe { GetClientRect(h, &mut r) }.ok()?;
+        let mut pt = POINT { x: 0, y: 0 };
+        if !unsafe { ClientToScreen(h, &mut pt) }.as_bool() {
+            return None;
+        }
+        Some(Rect::new(pt.x, pt.y, r.right - r.left, r.bottom - r.top))
     }
 
     fn monitor_info(hmon: HMONITOR) -> Option<MONITORINFOEXW> {
@@ -545,6 +597,107 @@ mod win {
             }
             let hmon = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
             monitor_info(hmon).map(|i| rect_of(i.monitorInfo.rcMonitor))
+        }
+
+        fn browser_pages(&self, pid: u32) -> Vec<BrowserPageArea> {
+            let mut tops: Vec<HWND> = Vec::new();
+            unsafe {
+                let _ = EnumWindows(
+                    Some(collect_window),
+                    LPARAM(&mut tops as *mut Vec<HWND> as isize),
+                );
+            }
+            let mut out = Vec::new();
+            for top in tops {
+                let mut owner = 0u32;
+                unsafe { GetWindowThreadProcessId(top, Some(&mut owner)) };
+                if owner != pid || !unsafe { IsWindowVisible(top) }.as_bool() {
+                    continue;
+                }
+                let Some(window_rect) = frame_bounds(top) else {
+                    continue;
+                };
+                let mut children: Vec<HWND> = Vec::new();
+                unsafe {
+                    let _ = EnumChildWindows(
+                        Some(top),
+                        Some(collect_window),
+                        LPARAM(&mut children as *mut Vec<HWND> as isize),
+                    );
+                }
+                let best = children
+                    .into_iter()
+                    .filter(|&c| {
+                        unsafe { IsWindowVisible(c) }.as_bool()
+                            && class_name(c) == "Chrome_RenderWidgetHostHWND"
+                    })
+                    .filter_map(|c| client_rect_of(c).map(|r| (c, r)))
+                    .filter(|(_, r)| !r.is_empty())
+                    .max_by_key(|(_, r)| r.area());
+                if let Some((widget, rect)) = best {
+                    out.push(BrowserPageArea {
+                        window: hwnd_id(top),
+                        widget: hwnd_id(widget),
+                        rect,
+                        window_rect,
+                    });
+                }
+            }
+            out
+        }
+
+        fn client_rect(&self, id: u64) -> Option<Rect> {
+            let h = hwnd(id);
+            if id == 0 || !unsafe { IsWindow(Some(h)) }.as_bool() {
+                return None;
+            }
+            client_rect_of(h)
+        }
+
+        fn window_dpi(&self, id: u64) -> Option<u32> {
+            let h = hwnd(id);
+            if id == 0 || !unsafe { IsWindow(Some(h)) }.as_bool() {
+                return None;
+            }
+            let dpi = unsafe { GetDpiForWindow(h) };
+            (dpi != 0).then_some(dpi)
+        }
+
+        fn windows_above(&self, id: u64) -> Option<Vec<(Rect, u32)>> {
+            let mut cur = hwnd(id);
+            if id == 0 || !unsafe { IsWindow(Some(cur)) }.as_bool() {
+                return None;
+            }
+            let mut out = Vec::new();
+            for _ in 0..MAX_ABOVE {
+                let prev = match unsafe { GetWindow(cur, GW_HWNDPREV) } {
+                    Ok(p) if !p.0.is_null() => p,
+                    // The top of the z-order (no error set), else unknown.
+                    Ok(_) => return Some(out),
+                    Err(e) => return e.code().is_ok().then_some(out),
+                };
+                cur = prev;
+                if !unsafe { IsWindowVisible(cur) }.as_bool() || cloaked(cur) {
+                    continue;
+                }
+                let mut affinity = 0u32;
+                if unsafe { GetWindowDisplayAffinity(cur, &mut affinity) }.is_ok()
+                    && affinity == WDA_EXCLUDEFROMCAPTURE.0
+                {
+                    continue;
+                }
+                // The whole window rect, shadow and invisible borders too.
+                let mut r = RECT::default();
+                unsafe { GetWindowRect(cur, &mut r) }.ok()?;
+                let rect = rect_of(r);
+                if rect.is_empty() {
+                    continue;
+                }
+                let mut pid = 0u32;
+                unsafe { GetWindowThreadProcessId(cur, Some(&mut pid)) };
+                out.push((rect, pid));
+            }
+            None
         }
 
         fn window_pid(&self, id: u64) -> Option<u32> {

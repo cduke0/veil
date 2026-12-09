@@ -42,7 +42,7 @@ export function LiveStats() {
         <Tile label="Frame rate" hint={fpsHint}>
           <SpringNumber value={status.fps} suffix=" fps" />
         </Tile>
-        <Tile label="Delay" hint="Includes the safety hold-back">
+        <Tile label="Delay" hint="Includes the safety delay">
           <SpringNumber value={status.latencyMs} suffix=" ms" />
         </Tile>
       </div>

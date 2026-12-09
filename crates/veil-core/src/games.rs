@@ -238,7 +238,15 @@ pub enum Pace {
     /// The same, only where the pixels also prove a video: a solid block of
     /// moving-picture tiles (skip videos).
     VideoAtRest,
+    /// A browser page the extension reports whole (outside its pictures):
+    /// any change waits up to this many ms for the extension to vouch for
+    /// it, then OCR reads it anyway (the safety net).
+    Extension(u32),
 }
+
+/// How long a change in a page the browser extension reports waits for the
+/// extension before OCR reads it anyway.
+pub const BROWSER_CHECK_MS: u32 = 2_000;
 
 /// An area of the desktop (physical pixels) whose moving pictures are read
 /// at a [`Pace`] of their own. Only rects and a pace: nothing about what is

@@ -32,6 +32,9 @@ pub fn encode_line<T: Serialize>(value: &T) -> serde_json::Result<String> {
 #[derive(Default)]
 struct HubInner {
     clients: BTreeMap<u64, Sender<Outbound>>,
+    /// Browser extension connections: they get `browserActive` and nothing
+    /// else, and nobody else gets it.
+    browsers: BTreeMap<u64, Sender<Outbound>>,
     /// Notices that should reach clients that connect later (e.g. "Discord
     /// updated, restart it"), keyed by code.
     sticky: BTreeMap<String, Notice>,
@@ -59,8 +62,15 @@ impl Hub {
         inner.clients.insert(conn, tx);
     }
 
+    /// Start delivering `browserActive` (and only that) to `conn`.
+    pub fn add_browser(&self, conn: u64, tx: Sender<Outbound>) {
+        self.inner.lock().browsers.insert(conn, tx);
+    }
+
     pub fn remove(&self, conn: u64) {
-        self.inner.lock().clients.remove(&conn);
+        let mut inner = self.inner.lock();
+        inner.clients.remove(&conn);
+        inner.browsers.remove(&conn);
     }
 
     pub fn len(&self) -> usize {
@@ -85,9 +95,15 @@ impl Hub {
             }
         };
         let mut inner = self.inner.lock();
+        let browsers = matches!(event, Event::BrowserActive(_));
         let mut gone = Vec::new();
         let mut dropped = 0;
-        for (id, tx) in &inner.clients {
+        let targets = if browsers {
+            &inner.browsers
+        } else {
+            &inner.clients
+        };
+        for (id, tx) in targets {
             match tx.try_send(Outbound::Line(line.clone())) {
                 Ok(()) => {}
                 Err(TrySendError::Full(_)) => dropped += 1,
@@ -96,7 +112,11 @@ impl Hub {
         }
         inner.dropped += dropped;
         for id in gone {
-            inner.clients.remove(&id);
+            if browsers {
+                inner.browsers.remove(&id);
+            } else {
+                inner.clients.remove(&id);
+            }
         }
     }
 
