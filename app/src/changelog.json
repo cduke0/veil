@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "unreleased",
+      "highlights": [
+        {
+          "title": "Browser extension connects",
+          "body": "The Veil extension now connects to Veil. In 0.2.0 Veil turned it away, so web pages were still checked the slower way.",
+          "page": "integrations"
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "highlights": [
         {
