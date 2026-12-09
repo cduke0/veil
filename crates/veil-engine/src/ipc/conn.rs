@@ -21,7 +21,10 @@ use veil_protocol::{Call, ErrorCode, PasteCheck, Request, Response};
 use crate::engine::{ApiError, ClientCtx, Engine};
 use crate::events::{Outbound, encode_line};
 
-/// Every method name in `veil_protocol::Call`.
+/// Every method name in `veil_protocol::Call`. A call that parses is handled
+/// whether it is listed here or not; this list tells a misspelt method
+/// (`unknown_method`) from a known one with bad params (`bad_request`), and
+/// the tests check every method is either guarded or deliberately open.
 pub const METHODS: &[&str] = &[
     "hello",
     "config.get",
@@ -74,6 +77,10 @@ pub const METHODS: &[&str] = &[
     "config.export",
     "config.importPreview",
     "config.import",
+    "browser.attach",
+    "browser.scan",
+    "browser.page",
+    "browser.gone",
 ];
 
 /// Pastes that can wait for the paste thread. More get `not_ready` at once
@@ -108,7 +115,10 @@ struct PasteJob {
 /// check and its "Hide it" (minimizing only covers more), adding to the
 /// secrets vault and listing it, and stream reports, the lifetime counter
 /// and the performance meter (none of them change what viewers see).
-/// Removing or clearing vault values is guarded: it stops hiding them.
+/// Removing or clearing vault values is guarded: it stops hiding them. The
+/// browser extension's calls are open too: only a browser connection may
+/// make them (`Engine::handle`), and it holds no PIN to unlock with; what
+/// it vouches for has its own guards (`engine/browser.rs`).
 pub const GUARDED: &[&str] = &[
     "config.set",
     "config.import",
@@ -248,22 +258,17 @@ impl Connection {
             self.reply(id, Err(ApiError::bad_request("missing method")));
             return Flow::Continue;
         };
-        if !METHODS.contains(&method.as_str()) {
-            self.reply(
-                id,
-                Err(ApiError::new(ErrorCode::UnknownMethod, "unknown method")),
-            );
-            return Flow::Continue;
-        }
+        // A call that parses is a method the protocol knows, listed in
+        // METHODS or not: the list only names the error for one that doesn't.
         let request: Request = match serde_json::from_value(value) {
             Ok(r) => r,
             Err(_) => {
-                self.reply(
-                    id,
-                    Err(ApiError::bad_request(format!(
-                        "invalid params for {method}"
-                    ))),
-                );
+                let err = if METHODS.contains(&method.as_str()) {
+                    ApiError::bad_request(format!("invalid params for {method}"))
+                } else {
+                    ApiError::new(ErrorCode::UnknownMethod, "unknown method")
+                };
+                self.reply(id, Err(err));
                 return Flow::Continue;
             }
         };
@@ -379,16 +384,59 @@ mod tests {
     }
 
     fn hello_line(token: &str) -> String {
+        hello_as(token, ClientKind::Test)
+    }
+
+    fn hello_as(token: &str, client: ClientKind) -> String {
         serde_json::to_string(&Request {
             id: Some(1),
             call: Call::Hello(Hello {
                 token: token.into(),
-                client: ClientKind::Test,
+                client,
                 client_version: "0".into(),
                 protocol_version: PROTOCOL_VERSION,
             }),
         })
         .unwrap()
+    }
+
+    /// Replies only (events go to the same queue).
+    fn answers(rx: &Receiver<Outbound>) -> Vec<Value> {
+        lines(rx)
+            .into_iter()
+            .filter(|l| l.get("id").is_some())
+            .collect()
+    }
+
+    /// The browser extension's calls as `veil-browser-host` sends them, over
+    /// a real connection: every one reaches the engine. (The engine's own
+    /// tests call `Engine::handle` directly and the host's talk to a fake
+    /// engine, so neither saw this pipe refuse them as unknown methods.)
+    #[test]
+    fn the_browser_extension_attaches_and_reports_over_a_connection() {
+        let h = Harness::new();
+        let (mut c, rx) = conn(&h);
+        c.on_line(hello_as(TOKEN, ClientKind::Browser).as_bytes());
+        assert_eq!(answers(&rx)[0]["ok"], true);
+
+        c.on_line(
+            br#"{"id":2,"method":"browser.attach","params":{"browser":"chrome","browserPid":0,"extensionVersion":"0.2.1"}}"#,
+        );
+        c.on_line(br#"{"id":3,"method":"browser.scan","params":{"blocks":[]}}"#);
+        c.on_line(br#"{"method":"browser.page","params":{"seq":1,"window":{"id":7}}}"#);
+        c.on_line(br#"{"method":"browser.gone","params":{"window":7}}"#);
+        let out = answers(&rx);
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!(out[0]["id"], 2);
+        assert_eq!(out[0]["ok"], true, "{out:?}");
+        assert_eq!(out[0]["result"]["active"], false);
+        assert_eq!(out[1]["id"], 3);
+        assert_eq!(out[1]["ok"], true, "{out:?}");
+        assert!(out[1]["result"]["hits"].as_array().unwrap().is_empty());
+
+        // Bad params on a browser call are bad params, not an unknown method.
+        c.on_line(br#"{"id":4,"method":"browser.scan","params":{"blocks":7}}"#);
+        assert_eq!(answers(&rx)[0]["error"]["code"], "bad_request");
     }
 
     #[test]
@@ -436,12 +484,20 @@ mod tests {
             Call::ConfigExport(Empty {}),
             Call::ConfigImportPreview(veil_protocol::SettingsText::default()),
             Call::ConfigImport(veil_protocol::SettingsText::default()),
+            Call::BrowserAttach(veil_protocol::BrowserAttach {
+                browser: veil_protocol::BrowserKind::Chrome,
+                browser_pid: 0,
+                extension_version: String::new(),
+            }),
+            Call::BrowserScan(veil_protocol::BrowserScan::default()),
+            Call::BrowserPage(veil_protocol::BrowserPage::default()),
+            Call::BrowserGone(veil_protocol::BrowserGone::default()),
         ];
         for c in calls {
             let v = serde_json::to_value(Request { id: None, call: c }).unwrap();
             assert!(METHODS.contains(&v["method"].as_str().unwrap()));
         }
-        assert_eq!(METHODS.len(), 51);
+        assert_eq!(METHODS.len(), 55);
     }
 
     /// Every method is either guarded or deliberately open: a new method
@@ -491,6 +547,10 @@ mod tests {
             "lifetime.get",
             "lifetime.reset",
             "perf.get",
+            "browser.attach",
+            "browser.scan",
+            "browser.page",
+            "browser.gone",
         ];
         for m in METHODS {
             assert!(
