@@ -145,7 +145,7 @@ fn not_sandboxed(sandboxed: bool) -> Result<(), CallError> {
     }
 }
 
-fn sandboxed() -> bool {
+pub fn sandboxed() -> bool {
     std::env::var_os(crate::paths::HOME_ENV).is_some_and(|v| !v.is_empty())
 }
 

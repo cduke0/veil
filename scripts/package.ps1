@@ -3,9 +3,9 @@
     Builds Veil and packs it into a single dist\VeilSetup.exe.
 
 .DESCRIPTION
-    1. Builds the Discord mod (pnpm)            -> mod\dist
+    1. Builds the Discord mod and the browser extension (pnpm) -> mod\dist, browser\dist
     2. Builds the Veil app (Tauri) if present    -> target\release\Veil.exe (optional)
-    3. Builds veil-engine.exe and veil-cli.exe (release)
+    3. Builds veil-engine.exe, veil-cli.exe and veil-browser-host.exe (release)
     4. Builds a payload-less VeilSetup.exe       -> the installed uninstaller
     5. Stages the payload                        -> dist\payload\
     6. Builds VeilSetup.exe with the payload     -> dist\VeilSetup.exe
@@ -17,7 +17,7 @@
     Output folder (default: dist under the repo root).
 
 .PARAMETER SkipMod
-    Use the existing mod\dist instead of rebuilding it.
+    Use the existing mod\dist and browser\dist instead of rebuilding them.
 
 .PARAMETER SkipApp
     Don't build the Veil app; ship target\release\Veil.exe only if it already exists.
@@ -61,10 +61,17 @@ try {
             Invoke-Native 'pnpm' @('install', '--frozen-lockfile')
         }
         Invoke-Native 'pnpm' @('--filter', '@veil/mod', 'build')
+        Invoke-Native 'pnpm' @('--filter', '@veil/browser', 'build')
     }
     foreach ($f in 'main.js', 'preload.js', 'renderer.js') {
         if (-not (Test-Path (Join-Path $modDist $f))) {
             throw "mod\dist\$f is missing; the mod build didn't produce it"
+        }
+    }
+    $browserDist = Join-Path $repo 'browser\dist'
+    foreach ($f in 'manifest.json', 'background.js', 'content.js') {
+        if (-not (Test-Path (Join-Path $browserDist $f))) {
+            throw "browser\dist\$f is missing; the extension build didn't produce it"
         }
     }
 
@@ -99,8 +106,8 @@ try {
     if (-not $haveApp) { Warn 'no Veil.exe: the installer will contain the engine, CLI and Discord mod only' }
 
     # 3. Engine and CLI ----------------------------------------------------
-    Step 'Building veil-engine.exe and veil-cli.exe'
-    Invoke-Native 'cargo' @('build', '--release', '-p', 'veil-engine', '-p', 'veil-cli')
+    Step 'Building veil-engine.exe, veil-cli.exe and veil-browser-host.exe'
+    Invoke-Native 'cargo' @('build', '--release', '-p', 'veil-engine', '-p', 'veil-cli', '-p', 'veil-browser-host')
 
     # 4. Payload-less setup (the installed uninstaller) ---------------------
     Step 'Building the uninstaller (VeilSetup.exe without a payload)'
@@ -111,8 +118,12 @@ try {
     Step "Staging the payload in $payload"
     if (Test-Path $payload) { Remove-Item -Recurse -Force $payload }
     New-Item -ItemType Directory -Force (Join-Path $payload 'mod') | Out-Null
+    New-Item -ItemType Directory -Force (Join-Path $payload 'browser') | Out-Null
     Copy-Item (Join-Path $release 'veil-engine.exe') $payload
     Copy-Item (Join-Path $release 'veil-cli.exe') $payload
+    Copy-Item (Join-Path $release 'veil-browser-host.exe') $payload
+    Get-ChildItem -File $browserDist | Where-Object { $_.Extension -in '.js', '.json' } |
+        Copy-Item -Destination (Join-Path $payload 'browser')
     Copy-Item (Join-Path $release 'VeilSetup.exe') $payload
     if ($haveApp) { Copy-Item $appExe $payload }
     Get-ChildItem -File $modDist | Where-Object { $_.Extension -in '.js', '.css' } |

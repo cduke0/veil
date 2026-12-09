@@ -31,7 +31,12 @@
 //! last frame of an animation, or a window that opens over a game is read
 //! without waiting for the interval. "Still" is three of the tile's own
 //! frame times without a change (at least [`REST_MIN_MS`], at most
-//! [`SETTLE_MS`]): 50 ms for a 60 fps video.
+//! [`SETTLE_MS`]): 50 ms for a 60 fps video. The same goes for part of a
+//! tile: when something new comes to rest on the moving picture (a line of
+//! chat, a subtitle, a notification over a game; see [`crate::still`]) the
+//! tile is sent at once too, with the tiles around it, and
+//! [`FRESH_READS`] times in all, [`FRESH_GAP_MS`] apart, while it stays
+//! ([`Sweep::fresh_detail`]); then it follows the interval again.
 //!
 //! **Refresh.** Content that is verified is read again, one band of the
 //! frame at a time, so detections that went stale (or never happened: a read
@@ -100,6 +105,14 @@ pub const REFRESH_FULL_MS: u64 = 30_000;
 const REFRESH_DUTY: u64 = 5;
 /// Shortest gap between two bands.
 const REFRESH_MIN_GAP_MS: u64 = 100;
+/// Shortest gap between two reads of a moving picture for detail that came
+/// to rest in it, so something that flickers isn't read on every flicker.
+pub const FRESH_GAP_MS: u64 = 250;
+/// Reads of a moving picture for detail that came to rest in it. One read
+/// of text over a moving picture can fail where the picture behind it is
+/// as light or as dark as the text; the picture keeps moving, so a later
+/// read sees it against something else.
+pub const FRESH_READS: u8 = 3;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct TileTimes {
@@ -117,6 +130,8 @@ struct TileTimes {
     gap_ms: u8,
     /// The first change since the tile was last sent (0 = none).
     pending_ms: u64,
+    /// When the frame that change first showed in was captured (0 = none).
+    shown_ms: u64,
     /// The last time its waiting changes were held back on purpose by a
     /// pace of its own ([`Sweep::defer`]; 0 = never since it was sent).
     deferred_ms: u64,
@@ -125,6 +140,12 @@ struct TileTimes {
     /// [`Sweep::is_picture`]).
     last_density: u16,
     density: u16,
+    /// Reads still owed to something new that came to rest on the moving
+    /// picture here ([`Sweep::fresh_detail`]), and when the next is due.
+    fresh_reads: u8,
+    fresh_due_ms: u64,
+    /// When something last came to rest here (0 = never).
+    fresh_ms: u64,
 }
 
 impl TileTimes {
@@ -221,12 +242,21 @@ impl Sweep {
     }
 
     pub fn changed(&mut self, tiles: impl IntoIterator<Item = usize>, now: u64) {
+        self.changed_since(tiles, now, now);
+    }
+
+    /// [`Self::changed`], for a change first shown in a frame captured at
+    /// `shown` (engine clock, at or before `now`): that's when it started
+    /// waiting for its check.
+    pub fn changed_since(&mut self, tiles: impl IntoIterator<Item = usize>, now: u64, shown: u64) {
+        let shown = shown.min(now).max(1);
         for i in tiles {
             if let Some(t) = self.tiles.get_mut(i) {
                 t.changed_ms = now;
                 t.attempts = 0;
                 if t.pending_ms == 0 {
                     t.pending_ms = now.max(1);
+                    t.shown_ms = shown;
                 }
             }
         }
@@ -300,6 +330,61 @@ impl Sweep {
                 .is_some_and(|t| t.last_density >= PICTURE_DENSITY && t.density >= PICTURE_DENSITY)
     }
 
+    /// Detail came to rest in these tiles ([`crate::still`]). In an
+    /// animated tile with a change waiting, that's something new on the
+    /// moving picture: the tile goes out at once instead of at its pace
+    /// ([`Sweep::has_fresh_detail`]), [`FRESH_READS`] times in all,
+    /// [`FRESH_GAP_MS`] apart (and something that comes to rest again
+    /// within that gap isn't new), and so do the eight tiles around it,
+    /// since a line of text runs on past the tile it came to rest in, to the
+    /// side or across a tile row (OCR's context stops at a held tile, so
+    /// the line would be cut there). Elsewhere it changes nothing: those
+    /// tiles aren't held anyway, and in a tile with nothing waiting, what
+    /// came to rest was there when it was last sent. Returns how many tiles
+    /// were marked.
+    pub fn fresh_detail(&mut self, tiles: impl IntoIterator<Item = usize>, now: u64) -> usize {
+        let grid = self.grid;
+        let mut marked = 0;
+        for i in tiles {
+            if i >= grid.len() {
+                continue;
+            }
+            let (col, row) = grid.col_row(i);
+            let cols = col.saturating_sub(1)..(col + 2).min(grid.cols);
+            let rows = row.saturating_sub(1)..(row + 2).min(grid.rows);
+            for r in rows {
+                for c in cols.clone() {
+                    marked += self.mark_fresh(grid.index(c, r), now) as usize;
+                }
+            }
+        }
+        marked
+    }
+
+    fn mark_fresh(&mut self, i: usize, now: u64) -> bool {
+        if !self.is_animated(i, now) {
+            return false;
+        }
+        let Some(t) = self.tiles.get_mut(i) else {
+            return false;
+        };
+        if t.pending_ms == 0 || (t.fresh_ms != 0 && now.saturating_sub(t.fresh_ms) < FRESH_GAP_MS) {
+            return false;
+        }
+        t.fresh_reads = FRESH_READS;
+        t.fresh_due_ms = now;
+        t.fresh_ms = now.max(1);
+        true
+    }
+
+    /// Is a read owed to something new that came to rest in this tile, and
+    /// due? Such a tile is never held back.
+    pub fn has_fresh_detail(&self, tile: usize, now: u64) -> bool {
+        self.tiles
+            .get(tile)
+            .is_some_and(|t| t.fresh_reads > 0 && now >= t.fresh_due_ms)
+    }
+
     /// Does the tile count as animated at `now`?
     pub fn is_animated(&self, tile: usize, now: u64) -> bool {
         self.tiles.get(tile).is_some_and(|t| {
@@ -326,6 +411,9 @@ impl Sweep {
         let Some(t) = self.tiles.get(tile) else {
             return false;
         };
+        if t.fresh_reads > 0 && now >= t.fresh_due_ms {
+            return false;
+        }
         let since = if deferred {
             t.pending_ms.max(t.deferred_ms)
         } else {
@@ -346,6 +434,35 @@ impl Sweep {
         }
     }
 
+    /// Is this tile's change still waiting for the browser extension to
+    /// vouch for it (at most `wait_ms` after it came in)?
+    pub fn awaits_vouch(&self, tile: usize, now: u64, wait_ms: u64) -> bool {
+        self.tiles
+            .get(tile)
+            .is_some_and(|t| t.pending_ms != 0 && now.saturating_sub(t.pending_ms) < wait_ms)
+    }
+
+    /// The browser extension vouched for these tiles: nothing is waiting in
+    /// them any more.
+    pub fn vouched(&mut self, tiles: impl IntoIterator<Item = usize>) {
+        for i in tiles {
+            if let Some(t) = self.tiles.get_mut(i) {
+                t.pending_ms = 0;
+                t.shown_ms = 0;
+                t.attempts = 0;
+                t.fresh_reads = 0;
+            }
+        }
+    }
+
+    /// Was the change waiting in this tile held back on purpose (a pace of
+    /// its own)? Such waits aren't the checks being slow.
+    pub fn was_deferred(&self, tile: usize) -> bool {
+        self.tiles.get(tile).is_some_and(|t| {
+            t.deferred_ms != 0 && t.pending_ms != 0 && t.deferred_ms >= t.pending_ms
+        })
+    }
+
     /// Has the moving picture in this tile come to rest?
     pub fn settled(&self, tile: usize, now: u64) -> bool {
         self.tiles
@@ -361,6 +478,16 @@ impl Sweep {
         }
     }
 
+    /// When the oldest change waiting in this tile since it was last sent
+    /// was taken in (engine clock), if one is waiting.
+    pub fn pending_since(&self, tile: usize) -> Option<u64> {
+        self.tiles
+            .get(tile)
+            .filter(|t| t.pending_ms != 0)
+            .map(|t| t.shown_ms)
+            .filter(|&ms| ms != 0)
+    }
+
     /// These tiles were just sent for analysis (as part of `frame`).
     pub fn requested(&mut self, tiles: impl IntoIterator<Item = usize>, frame: FrameId, now: u64) {
         let mut any = false;
@@ -369,6 +496,10 @@ impl Sweep {
                 t.requested_ms = now;
                 t.pending_ms = 0;
                 t.deferred_ms = 0;
+                if t.fresh_reads > 0 && now >= t.fresh_due_ms {
+                    t.fresh_reads -= 1;
+                    t.fresh_due_ms = now + FRESH_GAP_MS;
+                }
                 any = true;
             }
         }

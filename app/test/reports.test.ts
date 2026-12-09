@@ -17,6 +17,7 @@ import {
   lifetimeLine,
   lifetimeShareText,
   nearMissLine,
+  delaySummary,
   nearMissRows,
   perfHeadline,
   summaryLine,
@@ -125,6 +126,17 @@ describe("report words", () => {
     expect(rows.find((x) => x.key === "panic")?.value).toBe("1 time · 9 s");
     const quiet = mockReport({ sessionId: "1", kind: "standalone", startedAt: T0, durationMs: 5_000, hidden: [] });
     expect(nearMissRows({ ...quiet.nearMisses, checkingMs: 0 }, 100)).toEqual([]);
+  });
+
+  it("describes a fixed or adaptive delay", () => {
+    expect(delaySummary({ holdbackMs: 100 })).toBe("100 ms hold-back");
+    expect(delaySummary({ holdbackMs: 100, maxDelayMs: 100, peakDelayMs: 100 })).toBe("100 ms hold-back");
+    expect(delaySummary({ holdbackMs: 100, maxDelayMs: 400, peakDelayMs: 100 })).toBe("100–400 ms delay");
+    expect(delaySummary({ holdbackMs: 100, maxDelayMs: 400, peakDelayMs: 240 })).toBe("100–400 ms delay, at most 240 ms used");
+    const r = sample();
+    const late = nearMissRows(r.nearMisses, r.holdbackMs, true).find((x) => x.key === "late");
+    expect(late?.detail).toMatch(/longest delay/);
+    expect(nearMissRows(r.nearMisses, r.holdbackMs).find((x) => x.key === "held_back")?.detail).toContain("100 ms hold-back");
   });
 });
 

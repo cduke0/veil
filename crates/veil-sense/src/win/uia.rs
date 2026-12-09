@@ -694,7 +694,20 @@ impl Worker {
         let now = now_ms();
         let windows = self.shared.windows();
         self.forget_closed(&windows);
-        let targets = Self::in_scope(&windows, scope, shared_window);
+        // The browser extension reports these: nothing to read here, and
+        // what was found before is the extension's to say now.
+        let extension = self.shared.extension_windows();
+        if !extension.is_empty() {
+            for id in extension.iter() {
+                self.scans.remove(id);
+                self.bars.remove(id);
+            }
+            self.tracked.retain(|_, t| !extension.contains(&t.window));
+        }
+        let targets: Vec<WindowInfo> = Self::in_scope(&windows, scope, shared_window)
+            .into_iter()
+            .filter(|w| !extension.contains(&w.id))
+            .collect();
 
         if now >= self.next_fast_ms {
             self.next_fast_ms = now + FAST_REFRESH_MS;

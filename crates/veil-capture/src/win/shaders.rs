@@ -45,6 +45,12 @@ float4 ps_copy(VSOut i) : SV_Target {
     return float4(Src.Load(int3(p, 0)).rgb, 1.0);
 }
 
+// A premultiplied layer of the same size as the target, drawn with the
+// "over" blend state (stream labels).
+float4 ps_layer(VSOut i) : SV_Target {
+    return Src.Load(int3(int2(i.pos.xy), 0));
+}
+
 // Scaled copy into a viewport. F0.xy: uv scale (used part of the texture).
 float4 ps_blit(VSOut i) : SV_Target {
     float4 c = Src.SampleLevel(Linear, i.uv * F0.xy, 0);
@@ -199,7 +205,14 @@ const TILE_DIFF: &str = r#"
 Texture2D<float4> Cur : register(t0);
 Texture2D<float4> Prev : register(t1);
 RWStructuredBuffer<uint> Out : register(u0);
+// Per 4x4 block of pixels (one thread), two words: how many comparisons in
+// a row each pixel has held still, 4 bits a pixel. CPU reference:
+// still::StillMap.
+RWStructuredBuffer<uint> Still : register(u1);
 groupshared uint gChanged;
+groupshared uint gFresh;
+// STILL_FRAMES, STILL_TOLERANCE, EDGE_CONTRAST and STILL_MAX come from
+// still.rs (`still_defines`).
 
 // Motion signatures; CPU reference: motion::Sigs::from_image.
 uint mix32(uint h) {
@@ -214,6 +227,19 @@ uint mix32(uint h) {
 uint pixel_value(int2 p) {
     uint3 u = (uint3)(Cur.Load(int3(p, 0)).rgb * 255.0 + 0.5);
     return u.r | (u.g << 8) | (u.b << 16);
+}
+
+uint3 rgb8(float3 c) {
+    return (uint3)(c * 255.0 + 0.5);
+}
+
+uint luma8(uint3 u) {
+    return (77u * u.r + 150u * u.g + 29u * u.b) >> 8;
+}
+
+// Luma of the pixel at `p`, or of the frame's last column or row past it.
+uint luma_at(int2 p) {
+    return luma8(rgb8(Cur.Load(int3(min(p, I0.xy - 1), 0)).rgb));
 }
 
 uint finish_sig(uint sum, bool flat) {
@@ -238,11 +264,14 @@ uint segment_sig(int2 start, int2 stepv, uint limit, uint key) {
 }
 
 // I0.xy: frame size, I0.z: tile columns, I0.w: tile rows.
-// Out: [changed pixels per tile][row signatures][column signatures].
+// Out: [changed pixels per tile][pixels of detail that came to rest per
+// tile, with a step across | with a step down << 16][row signatures]
+// [column signatures].
 [numthreads(16, 16, 1)]
 void cs_tile_diff(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint gi : SV_GroupIndex) {
     if (gi == 0) {
         gChanged = 0;
+        gFresh = 0;
     }
     GroupMemoryBarrierWithGroupSync();
     uint tiles = (uint)I0.z * (uint)I0.w;
@@ -251,17 +280,21 @@ void cs_tile_diff(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint gi
         // Row signature: tile column gid.x, pixel row origin.y + gi.
         int y = origin.y + (int)gi;
         uint limit = y < I0.y ? (uint)min(64, I0.x - origin.x) : 0;
-        uint at = tiles + gid.x * ((uint)I0.w * 64) + gid.y * 64 + gi;
+        uint at = 2 * tiles + gid.x * ((uint)I0.w * 64) + gid.y * 64 + gi;
         Out[at] = segment_sig(int2(origin.x, y), int2(1, 0), limit, 0x9E3779B9u);
     } else if (gi < 128) {
         // Column signature: tile row gid.y, pixel column origin.x + gi - 64.
         int x = origin.x + (int)gi - 64;
         uint limit = x < I0.x ? (uint)min(64, I0.y - origin.y) : 0;
-        uint at = tiles + tiles * 64 + gid.y * ((uint)I0.z * 64) + gid.x * 64 + (gi - 64);
+        uint at = 2 * tiles + tiles * 64 + gid.y * ((uint)I0.z * 64) + gid.x * 64 + (gi - 64);
         Out[at] = segment_sig(int2(x, origin.y), int2(0, 1), limit, 0x7F4A7C15u);
     }
     uint changed = 0;
+    uint fresh = 0;
     int2 base = int2(gid.xy) * 64 + int2(gtid.xy) * 4;
+    uint block = 2 * ((gid.y * 16 + gtid.y) * ((uint)I0.z * 16) + gid.x * 16 + gtid.x);
+    uint runs[2] = { Still[block], Still[block + 1] };
+    uint next[2] = { 0u, 0u };
     [unroll] for (int dy = 0; dy < 4; ++dy) {
         [unroll] for (int dx = 0; dx < 4; ++dx) {
             int2 p = base + int2(dx, dy);
@@ -271,18 +304,57 @@ void cs_tile_diff(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint gi
                 if (any(a != b)) {
                     changed += 1;
                 }
+                uint3 ua = rgb8(a);
+                uint3 ub = rgb8(b);
+                uint3 d = max(ua, ub) - min(ua, ub);
+                uint k = (uint)(dy * 4 + dx);
+                uint shift = (k & 7u) * 4u;
+                uint run = (runs[k >> 3] >> shift) & 15u;
+                run = max(d.r, max(d.g, d.b)) <= STILL_TOLERANCE ? min(run + 1u, STILL_MAX) : 0u;
+                next[k >> 3] |= run << shift;
+                if (run == STILL_FRAMES) {
+                    // Detail: a luma step to the next pixel across (low
+                    // half) or down (high half), counted apart.
+                    uint l = luma8(ua);
+                    uint lr = luma_at(p + int2(1, 0));
+                    uint ld = luma_at(p + int2(0, 1));
+                    uint across = (max(l, lr) - min(l, lr)) >= EDGE_CONTRAST ? 1u : 0u;
+                    uint down = (max(l, ld) - min(l, ld)) >= EDGE_CONTRAST ? 1u : 0u;
+                    fresh += across | (down << 16);
+                }
             }
         }
     }
+    Still[block] = next[0];
+    Still[block + 1] = next[1];
     if (changed > 0) {
         InterlockedAdd(gChanged, changed);
     }
+    if (fresh > 0) {
+        InterlockedAdd(gFresh, fresh);
+    }
     GroupMemoryBarrierWithGroupSync();
     if (gi == 0) {
-        Out[gid.y * (uint)I0.z + gid.x] = gChanged;
+        uint tile = gid.y * (uint)I0.z + gid.x;
+        Out[tile] = gChanged;
+        Out[tiles + tile] = gFresh;
     }
 }
 "#;
+
+/// The still detail parameters for the diff shader, from their one source.
+fn still_defines() -> String {
+    use crate::still::{EDGE_CONTRAST, STILL_FRAMES, STILL_MAX, STILL_TOLERANCE};
+    [
+        ("STILL_FRAMES", u32::from(STILL_FRAMES)),
+        ("STILL_TOLERANCE", u32::from(STILL_TOLERANCE)),
+        ("EDGE_CONTRAST", EDGE_CONTRAST),
+        ("STILL_MAX", u32::from(STILL_MAX)),
+    ]
+    .iter()
+    .map(|(name, v)| format!("#define {name} {v}u\n"))
+    .collect()
+}
 
 fn compile(src: &str, entry: &str, target: &str) -> Result<Vec<u8>, CaptureError> {
     let full = format!("{COMMON}\n{src}");
@@ -329,6 +401,7 @@ fn compile(src: &str, entry: &str, target: &str) -> Result<Vec<u8>, CaptureError
 pub struct Shaders {
     pub vs: ID3D11VertexShader,
     pub copy: ID3D11PixelShader,
+    pub layer: ID3D11PixelShader,
     pub blit: ID3D11PixelShader,
     pub downsample: ID3D11PixelShader,
     pub blur: ID3D11PixelShader,
@@ -354,13 +427,15 @@ impl Shaders {
         let mut vs = None;
         unsafe { device.CreateVertexShader(&vs_code, None, Some(&mut vs)) }
             .map_err(|e| CaptureError::Device(format!("CreateVertexShader: {e}")))?;
-        let cs_code = compile(TILE_DIFF, "cs_tile_diff", "cs_5_0")?;
+        let tile_diff = format!("{}{TILE_DIFF}", still_defines());
+        let cs_code = compile(&tile_diff, "cs_tile_diff", "cs_5_0")?;
         let mut cs = None;
         unsafe { device.CreateComputeShader(&cs_code, None, Some(&mut cs)) }
             .map_err(|e| CaptureError::Device(format!("CreateComputeShader: {e}")))?;
         Ok(Self {
             vs: vs.ok_or_else(|| CaptureError::Device("vertex shader".into()))?,
             copy: ps(device, "ps_copy")?,
+            layer: ps(device, "ps_layer")?,
             blit: ps(device, "ps_blit")?,
             downsample: ps(device, "ps_downsample")?,
             blur: ps(device, "ps_blur")?,

@@ -299,12 +299,20 @@ export interface Hotkeys {
 /** Mirror of PROTECTION_OFF_MAX_MINUTES. */
 export const PROTECTION_OFF_MAX_MINUTES = 120;
 
+/** Mirror of MAX_DELAY_MS: the longest stream delay, fixed or adaptive. */
+export const MAX_DELAY_MS = 1000;
+
 export interface StreamConfig {
   autoStreamerMode: boolean;
   failClosed: boolean;
   panicMode: PanicMode;
   pauseText: string;
+  /** How long frames are held back so checks finish first. With `adaptiveDelay`, the shortest delay. */
   holdbackMs: number;
+  /** Move the delay up and down with how long checks take, between `holdbackMs` and `maxDelayMs`. */
+  adaptiveDelay: boolean;
+  /** The longest the adaptive delay may grow to: `holdbackMs..=MAX_DELAY_MS` ms. */
+  maxDelayMs: number;
   /** How long "Protection off" lasts from the hotkey, tray and Discord: 1..=120 minutes. */
   protectionOffMinutes: number;
   /** A smaller second line under `pauseText` on the pause screen. */
@@ -602,6 +610,8 @@ export function defaultConfig(): Config {
       panicMode: "black",
       pauseText: "Be right back",
       holdbackMs: 100,
+      adaptiveDelay: true,
+      maxDelayMs: 400,
       protectionOffMinutes: 5,
       pauseDetail: "",
       pauseImage: false,

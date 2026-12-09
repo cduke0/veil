@@ -268,3 +268,123 @@ fn held_tiles_go_to_sensing_as_a_few_rects() {
     assert!(merge_tiles(&big, &scattered).len() > MAX_HELD_RECTS);
     assert!(held_rects(&big, &scattered).is_empty());
 }
+
+#[test]
+fn a_page_change_waits_for_the_extension_then_ocr_reads_it_anyway() {
+    let g = grid();
+    let mut s = Sweep::new();
+    s.reset(g, 1);
+    let ms = veil_core::games::BROWSER_CHECK_MS;
+    // A line of text changes once: not a picture, yet it waits.
+    s.changed([4], 1_000);
+    let pace = Some(Pace::Extension(ms));
+    assert_eq!(paced_hold(&s, 4, 1_000, pace, false), Some(true));
+    assert!(holds(&s, 4, 1_000 + u64::from(ms) - 1, 500, pace, false));
+    // The safety net: OCR reads it once the extension had its chance.
+    assert!(!holds(&s, 4, 1_000 + u64::from(ms), 500, pace, false));
+    // Vouched for: nothing waits, and the next change waits afresh.
+    s.vouched([4]);
+    assert!(!s.awaits_vouch(4, 1_100, u64::from(ms)));
+    s.changed([4], 5_000);
+    assert!(s.awaits_vouch(4, 5_010, u64::from(ms)));
+    // Held on purpose: its wait isn't the checks being slow.
+    assert!(!s.was_deferred(4));
+    s.defer([4], 5_010);
+    assert!(s.was_deferred(4));
+    // Without the extension's pace it is read at once.
+    assert!(!holds(&s, 4, 5_010, 500, None, false));
+}
+
+#[test]
+fn any_other_pace_wins_over_the_extensions() {
+    let g = grid();
+    let page = PacedArea {
+        rect: Rect::new(1000, 0, 640, 384),
+        pace: Pace::Extension(veil_core::games::BROWSER_CHECK_MS),
+    };
+    let video = PacedArea {
+        rect: Rect::new(1000, 0, 640, 64),
+        pace: Pace::VideoAtRest,
+    };
+    let m = PaceMap::new(&g, &mapping(), &[page, video]);
+    assert_eq!(m.get(2), Some(Pace::VideoAtRest));
+    assert_eq!(
+        m.get(12),
+        Some(Pace::Extension(veil_core::games::BROWSER_CHECK_MS))
+    );
+}
+
+#[test]
+fn text_that_comes_to_rest_on_a_held_picture_is_read_at_once_then_held_again() {
+    use crate::sweep::{FRESH_GAP_MS, FRESH_READS};
+    let g = grid();
+    let mut s = Sweep::new();
+    s.reset(g, 0);
+    let tiles = [0usize, 1, 2, 5, 11];
+    // All of it inside one game interval (4.0 s to 6.0 s), so only the rule
+    // under test lets anything go.
+    let mut now = play(&mut s, &tiles, 1000, 4_000, 60);
+    let paces = [Pace::Every(GAME_CHECK_MS), Pace::AtRest, Pace::VideoAtRest];
+    for pace in paces {
+        assert_eq!(
+            paced_hold(&s, 1, now, Some(pace), true),
+            Some(true),
+            "{pace:?}"
+        );
+    }
+    // A line of chat comes to rest on tile 1 (still.rs): it and the tiles
+    // around it, where the line may run on (to the side or into the row
+    // below, tile 11), are read with the next batch, whatever the pace.
+    // Tile 7 isn't moving, tile 5 is too far.
+    assert_eq!(s.fresh_detail([1, 7], now), 4);
+    for pace in paces {
+        for t in [0, 1, 2, 11] {
+            assert_eq!(
+                paced_hold(&s, t, now, Some(pace), true),
+                Some(false),
+                "{pace:?} {t}"
+            );
+        }
+        assert_eq!(
+            paced_hold(&s, 5, now, Some(pace), true),
+            Some(true),
+            "{pace:?}"
+        );
+    }
+    assert!(
+        !holds(&s, 1, now, 500, None, false),
+        "the ordinary rule too"
+    );
+    // Coming to rest again right away isn't something new (a flicker).
+    assert_eq!(s.fresh_detail([1], now + 16), 0);
+    // While it stays it is read FRESH_READS times, FRESH_GAP_MS apart, and
+    // the picture moving around it is held in between and afterwards.
+    let mut reads = Vec::new();
+    let end = now + u64::from(FRESH_READS) * FRESH_GAP_MS + 200;
+    while now < end {
+        if paced_hold(&s, 1, now, Some(Pace::AtRest), true) == Some(false) {
+            reads.push(now);
+            s.requested([0, 1, 2, 11], 9, now);
+        }
+        now = play(&mut s, &tiles, 1000, now + 16, 1);
+    }
+    assert_eq!(reads.len(), usize::from(FRESH_READS), "{reads:?}");
+    assert!(
+        reads.windows(2).all(|w| w[1] - w[0] >= FRESH_GAP_MS),
+        "{reads:?}"
+    );
+    assert!(reads[2] - reads[0] < 2 * FRESH_GAP_MS + 32, "{reads:?}");
+    for pace in paces {
+        assert_eq!(
+            paced_hold(&s, 1, now, Some(pace), true),
+            Some(true),
+            "{pace:?}"
+        );
+    }
+    // A tile with nothing waiting isn't marked: what came to rest there
+    // was in the frame it was last read from.
+    s.requested([0, 1, 2, 11], 10, now);
+    assert!(s.is_animated(0, now));
+    assert_eq!(s.fresh_detail([0], now), 0);
+    assert!(!s.has_fresh_detail(0, now) && !s.has_fresh_detail(1, now));
+}

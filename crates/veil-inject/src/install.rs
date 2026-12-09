@@ -1,10 +1,11 @@
 //! Installing and uninstalling Veil itself. Shared by `veil-cli install`,
 //! `VeilSetup.exe` and the app, so all three behave the same.
 //!
-//! Install: copy the bundle (app, engine, CLI, setup, mod) into
-//! `%LOCALAPPDATA%\Veil\app`, write `install.json`, enable and inject the
-//! Discord integration, register `veil-engine.exe --background` at login,
-//! add the Apps & features entry and a Start menu shortcut, start the engine.
+//! Install: copy the bundle (app, engine, CLI, setup, mod, browser host and
+//! extension) into `%LOCALAPPDATA%\Veil\app`, write `install.json`, enable
+//! and inject the Discord integration, register `veil-engine.exe
+//! --background` at login, register the browser extension's native host, add
+//! the Apps & features entry and a Start menu shortcut, start the engine.
 //!
 //! Uninstall reverses every step, removes Veil's line from every Discord
 //! version (other mods' lines stay), and keeps `%APPDATA%\Veil` (settings)
@@ -19,6 +20,7 @@ use std::time::Duration;
 use serde::Serialize;
 use veil_protocol::paths::InstallManifest;
 
+use crate::browser::{EXTENSION_DIR, HOST_EXE};
 use crate::fsx::{
     self, copy_replace, io_err, is_within, remove_dir_all_if_exists, remove_file_if_exists,
 };
@@ -29,7 +31,7 @@ use crate::registry::{
 };
 use crate::{
     DiscordChannel, DiscordInstall, EngineActivity, InjectError, IntegrationState, OtherMod,
-    discover, shortcut,
+    browser, discover, shortcut,
 };
 
 pub const APP_EXE: &str = "Veil.exe";
@@ -129,7 +131,8 @@ pub fn read_manifest(path: &Path) -> Option<InstallManifest> {
 // The bundle
 
 /// A folder holding a Veil build: `veil-engine.exe`, `veil-cli.exe`, `mod\*.js`,
-/// and optionally `Veil.exe` and `VeilSetup.exe`.
+/// and optionally `Veil.exe`, `VeilSetup.exe`, `veil-browser-host.exe` and
+/// the built browser extension (`browser\manifest.json` and its scripts).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bundle {
@@ -139,6 +142,8 @@ pub struct Bundle {
     pub cli: PathBuf,
     pub setup: Option<PathBuf>,
     pub mod_dir: PathBuf,
+    pub browser_host: Option<PathBuf>,
+    pub extension_dir: Option<PathBuf>,
 }
 
 impl Bundle {
@@ -163,6 +168,8 @@ impl Bundle {
                 )));
             }
         }
+        let extension_dir =
+            Some(dir.join(EXTENSION_DIR)).filter(|d| d.join("manifest.json").is_file());
         Ok(Self {
             dir: dir.to_path_buf(),
             app: opt(APP_EXE),
@@ -170,6 +177,8 @@ impl Bundle {
             cli,
             setup: opt(SETUP_EXE),
             mod_dir,
+            browser_host: opt(HOST_EXE),
+            extension_dir,
         })
     }
 
@@ -185,9 +194,19 @@ impl Bundle {
         if let Some(setup) = self.setup.as_deref().or(setup_fallback) {
             out.push((setup.to_path_buf(), PathBuf::from(SETUP_EXE)));
         }
+        if let Some(host) = &self.browser_host {
+            out.push((host.clone(), PathBuf::from(HOST_EXE)));
+        }
         for e in fs::read_dir(&self.mod_dir)?.flatten() {
             if e.file_type()?.is_file() {
                 out.push((e.path(), Path::new(MOD_DIR).join(e.file_name())));
+            }
+        }
+        if let Some(ext) = &self.extension_dir {
+            for e in fs::read_dir(ext)?.flatten() {
+                if e.file_type()?.is_file() {
+                    out.push((e.path(), Path::new(EXTENSION_DIR).join(e.file_name())));
+                }
             }
         }
         Ok(out)
@@ -457,13 +476,15 @@ fn copy_bundle(
         let dst = app_dir.join(rel);
         retry(|| copy_replace(&src, &dst)).map_err(|e| io_err(&dst, e))?;
     }
-    // Drop mod files that are no longer part of the bundle.
+    // Drop mod and extension files that are no longer part of the bundle.
     let keep: Vec<PathBuf> = files.iter().map(|(_, rel)| rel.clone()).collect();
-    if let Ok(rd) = fs::read_dir(app_dir.join(MOD_DIR)) {
-        for e in rd.flatten() {
-            let rel = Path::new(MOD_DIR).join(e.file_name());
-            if !keep.contains(&rel) {
-                let _ = fs::remove_file(e.path());
+    for dir in [MOD_DIR, EXTENSION_DIR] {
+        if let Ok(rd) = fs::read_dir(app_dir.join(dir)) {
+            for e in rd.flatten() {
+                let rel = Path::new(dir).join(e.file_name());
+                if !keep.contains(&rel) {
+                    let _ = fs::remove_file(e.path());
+                }
             }
         }
     }
@@ -763,6 +784,20 @@ fn finish(
     register_background(host, &manifest.engine_path)
         .map_err(|e| InjectError::Other(format!("could not register launch at login: {e}")))?;
 
+    let host_exe = app_dir.join(HOST_EXE);
+    if host_exe.is_file() {
+        step(
+            progress,
+            85,
+            "Letting the Veil browser extension reach Veil",
+        );
+        if let Err(e) = browser::register_host(target, host.registry, &host_exe) {
+            warnings.push(format!(
+                "Couldn't set up the browser extension's connection: {e}"
+            ));
+        }
+    }
+
     step(progress, 88, "Adding Veil to Apps & features");
     register_uninstall_entry(host, &app_dir, VERSION)
         .map_err(|e| InjectError::Other(format!("could not add the uninstall entry: {e}")))?;
@@ -959,6 +994,7 @@ pub fn uninstall(
     if let Err(e) = host.registry.delete_key(NOTIFY_KEY) {
         warnings.push(format!("Couldn't remove Veil's notification entry: {e}"));
     }
+    warnings.extend(browser::unregister_host(target, host.registry));
 
     step(progress, 55, "Removing the Start menu shortcut");
     if let Some(lnk) = target.shortcut_path() {

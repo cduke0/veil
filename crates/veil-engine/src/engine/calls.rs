@@ -81,6 +81,30 @@ impl Engine {
         if self.is_shutting_down() {
             return Err(ApiError::not_ready("the engine is shutting down"));
         }
+        // A browser connection can only report pages, and only it can.
+        let browser_call = matches!(
+            call,
+            Call::BrowserAttach(_)
+                | Call::BrowserScan(_)
+                | Call::BrowserPage(_)
+                | Call::BrowserGone(_)
+        );
+        match ctx.kind {
+            Some(ClientKind::Browser) if !browser_call => {
+                return Err(ApiError::new(
+                    ErrorCode::Unauthorized,
+                    "the browser extension can only report pages",
+                ));
+            }
+            Some(ClientKind::Browser | ClientKind::Test) => {}
+            _ if browser_call => {
+                return Err(ApiError::new(
+                    ErrorCode::Unauthorized,
+                    "only the browser extension reports pages",
+                ));
+            }
+            _ => {}
+        }
         let shows = matches!(&call, Call::NotSureAnswer(p) if p.choice == NotSureChoice::Show);
         if crate::ipc::conn::guarded(call.method()) || shows {
             self.require_unlocked(ctx)?;
@@ -143,6 +167,16 @@ impl Engine {
             Call::ConfigExport(_) => self.config_export(),
             Call::ConfigImportPreview(p) => self.config_import_preview(&p.text),
             Call::ConfigImport(p) => self.config_import(&p.text),
+            Call::BrowserAttach(p) => self.browser_attach(ctx, p),
+            Call::BrowserScan(p) => self.browser_scan(p),
+            Call::BrowserPage(p) => {
+                self.browser_page(ctx, p);
+                empty()
+            }
+            Call::BrowserGone(p) => {
+                self.browser_gone(ctx, p.window);
+                empty()
+            }
         }
     }
 

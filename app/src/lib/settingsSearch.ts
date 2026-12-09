@@ -43,7 +43,9 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   e("safety", "Fail closed", "crash stall black screen"),
   e("safety", "Panic shows", "panic freeze black emergency"),
-  e("safety", "Safety hold-back", "delay latency holdback buffer"),
+  e("safety", "Safety hold-back", "delay latency holdback buffer shortest"),
+  e("safety", "Stretch the delay when checks are slow", "adaptive automatic delay latency slow pc busy cpu"),
+  e("safety", "Longest delay", "adaptive maximum delay latency limit"),
   e("safety", SAFE_START_COPY.check.title, "safe start before going live check"),
   e("safety", SAFE_START_COPY.hold.title, "safe start wait hold"),
   e("safety", "Pause screen", "be right back brb text picture image"),

@@ -19,6 +19,7 @@ export function StrictnessPicker({ config, update }: { config: Config; update: U
           update((c) => {
             // Keep the hold-back in step unless the user tuned it by hand.
             if (c.stream.holdbackMs === defaultHoldback(c.strictness)) c.stream.holdbackMs = defaultHoldback(s);
+            c.stream.maxDelayMs = Math.max(c.stream.maxDelayMs, c.stream.holdbackMs);
             c.strictness = s;
           })
         }

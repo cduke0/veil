@@ -8,7 +8,7 @@
 #   each workspace crate    [package] version, normally version.workspace = true
 #   tauri*.conf.json        optional "version" next to a crate; without one,
 #                           Tauri uses the crate's Cargo version
-#   package.json            the pnpm workspace packages (app, mod); the private
+#   package.json            the pnpm workspace packages (app, mod, browser); the private
 #                           root package.json may leave it out
 #
 # Works in Windows PowerShell 5.1 and PowerShell 7. Keep this file ASCII.

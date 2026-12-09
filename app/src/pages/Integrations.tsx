@@ -18,6 +18,7 @@ import {
   VenetianMask,
 } from "lucide-react";
 import { categoryEnabled } from "@shared/config";
+import { BrowserExtension } from "@/components/BrowserExtension";
 import { ConfigGate } from "@/components/ConfigGate";
 import { DiscordShownBanner } from "@/components/discord/DiscordShownBanner";
 import { PrivateChannels } from "@/components/discord/PrivateChannels";
@@ -170,6 +171,13 @@ export function Integrations() {
                   onChange={(on) => update((c) => (c.discord.qrLoginWarning = on))}
                 />
               </Card>
+            </Section>
+
+            <Section
+              title="Browsers"
+              description="Chrome, Edge, Brave, Opera, Vivaldi and Chromium. The extension only talks to Veil on this PC and sends nothing anywhere else."
+            >
+              <BrowserExtension />
             </Section>
 
             <Section title="Other apps" description="Zoom, Teams, Google Meet, OBS, Slack and recorders: start protecting on Home, then share Veil's window.">

@@ -240,6 +240,7 @@ describe("MockEngine", () => {
     cfg.blockedLinks = ["https://www.Mail.example.com/mail/u/1/", "mail.example.com/mail/u/1", ""];
     cfg.appRules = [{ exe: "C:\\Apps\\Spotify.EXE", action: "always_hide" }];
     cfg.stream.holdbackMs = 5000;
+    cfg.stream.maxDelayMs = 200;
     cfg.style.blurStrength = 9;
     cfg.style.color = "red";
     const s = sanitizeConfig(cfg);
@@ -249,6 +250,7 @@ describe("MockEngine", () => {
     expect(s.hidePrivateWindows).toBe(false);
     expect(s.appRules).toEqual([{ exe: "spotify.exe", action: "always_hide" }]);
     expect(s.stream.holdbackMs).toBe(1000);
+    expect(s.stream.maxDelayMs).toBe(1000);
     expect(s.style.blurStrength).toBe(5);
     expect(s.style.color).toBe(defaultConfig().style.color);
   });

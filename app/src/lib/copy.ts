@@ -152,7 +152,7 @@ export function motionCheckCopy(ms: number, strictness: Strictness): string {
   if (ms <= 0) return "Text inside moving pictures is read on every change. Heaviest on your CPU with video or a game on screen.";
   const often = ms === 1000 ? "once a second" : ms === 500 ? "twice a second" : 1000 % ms === 0 ? `${1000 / ms} times a second` : `every ${ms} ms`;
   const worst = Math.ceil((ms + 150) / 100) / 10;
-  return `While a picture keeps moving, Veil reads the text inside it ${often}, so new text there can take up to about ${worst} s to be covered. Typing, scrolling, new windows and anything that holds still are read right away.`;
+  return `While a picture keeps moving, Veil reads it ${often}, so text that moves with it can take up to about ${worst} s to be covered. Text that comes to rest on it, like subtitles or chat, typing, scrolling, new windows and anything that holds still are read right away.`;
 }
 
 /** What `game.mode` does, in plain words (Performance page, Games and videos). */
@@ -165,14 +165,14 @@ export function gameModeCopy(game: GameConfig, motionCheckMs: number, strictness
   if (!game.mode) {
     return `Off: Veil reads your game's moving picture like any other. Turn on to read it ${slower} and leave more of your PC to the game.`;
   }
-  return `While a game is in front, Veil reads its moving picture ${slower} instead of ${motionCheckMs === 500 ? "twice a second" : `every ${motionCheckMs} ms`}. Text drawn right onto the moving picture, like in-game chat, can take up to about ${(GAME_CHECK_MS + 150) / 1000} s to be covered. Menus, chat boxes on their own panel, popups, notifications, other windows and anything that holds still are still checked right away.`;
+  return `While a game is in front, Veil reads its moving picture ${slower} instead of ${motionCheckMs === 500 ? "twice a second" : `every ${motionCheckMs} ms`}. Text that moves with the picture, like a name over another player, can take up to about ${(GAME_CHECK_MS + 150) / 1000} s to be covered. Chat, a killfeed, menus, popups, notifications, other windows and anything else that comes to rest on the picture are still checked right away.`;
 }
 
 /** What `game.skipMovingPictures` does, in plain words. */
 export function skipMovingPicturesCopy(on: boolean, strictness: Strictness): string {
   if (strictness === "paranoid") return "Paranoid never skips anything: everything is checked before viewers see it.";
   return on
-    ? "Playing videos and your game's picture aren't read while they keep moving, only once they pause. Something private inside them, like an email in a clip or a code on a game screen, can reach viewers. Popups, notifications and windows over them are still checked."
+    ? "Playing videos and your game's picture aren't read while they keep moving, only once they pause. Something private that moves with them, like a page scrolling in a clip or a note held up in a video call, can reach viewers. Subtitles, chat, popups and anything else that comes to rest on them are still checked."
     : "Veil keeps reading playing videos and your game's picture on the schedule above. Turn this on to save the most CPU, at some risk.";
 }
 
@@ -180,7 +180,7 @@ export function skipMovingPicturesCopy(on: boolean, strictness: Strictness): str
 export const SKIP_MOVING_PICTURES_CONFIRM = {
   title: "Skip videos and gameplay?",
   description:
-    "Veil will stop reading a playing video or your game's picture while it keeps moving. If something private shows up inside one, like a message in a video call, an email in a clip or a lobby code in a game, viewers could see it until the picture pauses. Popups, notifications, other windows and anything that holds still are still checked.",
+    "Veil will stop reading a playing video or your game's picture while it keeps moving. If something private moves with the picture, like a note held up in a video call or a page scrolling in a clip, viewers could see it until the picture pauses. Subtitles, chat, popups, notifications, other windows and anything that comes to rest on the picture are still checked.",
 };
 
 export const THEME_COPY: Record<Theme, string> = { system: "System", dark: "Dark", light: "Light" };

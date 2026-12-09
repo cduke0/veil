@@ -21,6 +21,7 @@
 
 pub mod analysis;
 pub mod coords;
+pub mod delay;
 pub mod heads_up;
 pub mod highlight_style;
 pub mod holdback;
@@ -33,6 +34,7 @@ pub mod pointer;
 pub mod reveal_watch;
 pub mod source;
 pub mod stats;
+pub mod still;
 pub mod style;
 pub mod sweep;
 pub mod temporal;
@@ -83,7 +85,11 @@ pub struct PipelineOptions {
     /// else the app's or Windows'); nothing else reads it.
     pub scheme: ColorScheme,
     /// Frames are held this long before output so checks can catch up.
+    /// With an adaptive delay, the shortest delay.
     pub holdback_ms: u32,
+    /// The longest the delay may grow to while checks are slow
+    /// (`stream.maxDelayMs`); equal to `holdback_ms` for a fixed delay.
+    pub max_delay_ms: u32,
     pub panic_mode: PanicMode,
     /// If the pipeline or sensing stalls, freeze/black (true) or keep streaming (false).
     pub fail_closed: bool,
@@ -116,7 +122,8 @@ impl PipelineOptions {
         Self {
             style: config.style.clone(),
             scheme: config.app.theme.scheme(None),
-            holdback_ms: config.stream.holdback_ms,
+            holdback_ms: config.stream.delay_range_ms().0,
+            max_delay_ms: config.stream.delay_range_ms().1,
             panic_mode: config.stream.panic_mode,
             fail_closed: config.stream.fail_closed,
             pause_text: config.stream.pause_text.clone(),
@@ -194,6 +201,9 @@ pub struct PipelineStats {
     /// Time the output showed at least one "checking" cover (`Unverified`),
     /// summed since the pipeline started, in ms.
     pub checking_ms: u64,
+    /// The stream delay in use now, ms: `holdback_ms`, or what the adaptive
+    /// delay has moved to.
+    pub delay_ms: u32,
 }
 
 /// The median and 95th percentile of recent timings, in microseconds
@@ -239,6 +249,9 @@ pub struct WorkCounters {
     /// (nearly all of the tile changes): what game mode and skipping videos
     /// and gameplay may read less often.
     pub tiles_picture: u64,
+    /// Moving pictures where something new came to rest
+    /// ([`crate::still`]): read at once instead of at their pace.
+    pub tiles_fresh: u64,
     /// Tiles sent for reading: ordinary changes, moving pictures at the end
     /// of an interval, moving pictures that came to rest.
     pub tiles_sent: [u64; 3],
@@ -402,6 +415,17 @@ impl Pipeline {
         self.inner.mark_verified(frame, rects);
         #[cfg(not(windows))]
         let _ = (frame, rects);
+    }
+
+    /// The browser extension read these areas (desktop pixels) as they were
+    /// at `at_ms` (engine clock): their tiles count as checked for every
+    /// frame captured by then, and nothing waits to be read in them. Send
+    /// it after the regions that cover what the extension found.
+    pub fn vouch(&self, at_ms: u64, rects: &[Rect]) {
+        #[cfg(windows)]
+        self.inner.vouch(at_ms, rects);
+        #[cfg(not(windows))]
+        let _ = (at_ms, rects);
     }
 
     /// What the user revealed (click to reveal), each with the frame its

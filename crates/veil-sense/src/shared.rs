@@ -263,6 +263,9 @@ pub struct Shared {
     pub vault: RwLock<Option<Arc<VaultMatcher>>>,
     pub scope: RwLock<ScopeState>,
     pub own: RwLock<Arc<HashSet<WindowId>>>,
+    /// Browser windows the Veil extension reports on right now: UI
+    /// Automation leaves them alone (see `Sense::set_extension_windows`).
+    pub extension: RwLock<Arc<HashSet<WindowId>>>,
     /// Latest window list (z-ordered, topmost first, own windows excluded).
     pub windows: RwLock<Arc<Vec<WindowInfo>>>,
     pub tracker_state: Mutex<TrackerState>,
@@ -307,6 +310,7 @@ impl Shared {
             vault: RwLock::new(None),
             scope: RwLock::new(ScopeState::default()),
             own: RwLock::new(Arc::new(HashSet::new())),
+            extension: RwLock::new(Arc::new(HashSet::new())),
             windows: RwLock::new(Arc::new(Vec::new())),
             tracker_state: Mutex::new(TrackerState::new()),
             urls: Mutex::new(HashMap::new()),
@@ -353,6 +357,10 @@ impl Shared {
 
     pub fn own_windows(&self) -> Arc<HashSet<WindowId>> {
         self.own.read().clone()
+    }
+
+    pub fn extension_windows(&self) -> Arc<HashSet<WindowId>> {
+        self.extension.read().clone()
     }
 
     pub fn notify_tracker(&self, msg: TrackerMsg) {

@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatWhen,
   nearMissCount,
+  delaySummary,
   nearMissRows,
   sessionKindLabel,
   topCategories,
@@ -90,7 +91,8 @@ export function ReportDetail({
   onDelete?: () => void;
 }) {
   const kinds = topCategories(report.byCategory, 99);
-  const rows = nearMissRows(report.nearMisses, report.holdbackMs);
+  const adaptive = report.maxDelayMs !== undefined && report.maxDelayMs > report.holdbackMs;
+  const rows = nearMissRows(report.nearMisses, report.holdbackMs, adaptive);
   const top = kinds[0]?.[1] ?? 1;
   return (
     <div>
@@ -111,7 +113,7 @@ export function ReportDetail({
       <h2 className="font-display text-xl font-semibold text-fg">{formatWhen(report.startedAt)}</h2>
       <p className="mt-1 text-sm text-fg-2">
         {sessionKindLabel(report.sessionKind)} · {formatDuration(report.durationMs)} · {STRICTNESS_COPY[report.strictness].name},{" "}
-        {report.holdbackMs} ms hold-back
+        {delaySummary(report)}
       </p>
 
       <div className="mt-5 grid grid-cols-4 gap-3">

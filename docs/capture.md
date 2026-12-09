@@ -10,7 +10,7 @@ WGC frame pool ──► ring slot (GPU copy) ──► tile diff (compute) ─�
       │                    │                                             │
       │                    └──► analysis readback (changed areas) ──► AnalysisFrame ──► OCR
       │                                                                  │
-      └── holdback: frame F waits holdbackMs ──► compose F (covers + labels) ──► safe
+      └── holdback: frame F waits the delay ───► compose F (covers + labels) ──► safe
                                                                            │
                                      output swapchain (off-screen window) ◄┤
                                      preview swapchain (excluded)         ◄┘
@@ -25,10 +25,12 @@ Pure, platform-independent, unit-tested:
 | `tiles` | 64 px tile grid, tile bitsets, merging tiles into rects, "is this rect fully covered" |
 | `temporal` | per-tile change/verification state, region snapshot history, the cover rule |
 | `holdback` | which held frame to show when; ring sizing |
+| `delay` | the adaptive stream delay: how long checks take, and the delay that follows from it |
 | `coords` | desktop ⇄ source-local mapping (with scale), mapping history per frame, off-screen placement, letterboxing |
 | `analysis` | dirty-tile accumulation and capped readback batches; areas sensing asked to have read again whole (`ReadAgain`) |
 | `sweep` | settle re-reads of unverified tiles, pacing of moving pictures, refresh bands of stale tiles, OCR round-trip measurement |
 | `pace` | games and videos: paced areas mapped to tiles, which tiles are proven pictures and video blocks, when they are read |
+| `still` | fresh still detail: what comes to rest on a moving picture (chat, subtitles, a window over a game); the CPU reference of the diff shader's per-pixel still counts |
 | `pointer` | which changed tiles the mouse pointer alone explains |
 | `motion` | row/column signatures, rigid motion (scrolling) estimation, carrying covers and checked areas along it, the motion log the engine reads |
 | `style` | how each type is covered (`CoverStyles`: blur parameters, pixelate strength, solid colour), label colours and layout |
@@ -42,7 +44,8 @@ Pure, platform-independent, unit-tested:
 | `source` | source-id parsing, monitor selection |
 
 Windows only (`src/win`): `device` (D3D11 + D2D + DWrite), `capture` (WGC),
-`diff` (tile diff compute shader), `gfx`/`shaders` (passes), `cover` (draws
+`diff` (tile diff compute shader: changed pixels, still detail and motion
+signatures per tile), `gfx`/`shaders` (passes), `cover` (draws
 one cover of a style over its rect), `highlight_paint`
 (executes the overlay's paint ops with Direct2D), `overlay` (the overlay's
 DirectComposition surfaces, live window bounds), `heads_up` (the note window
@@ -87,7 +90,8 @@ ever dropped. `start_capture` waits for the compose thread's answer.
    when ready (`DO_NOT_WAIT`). Before frame *F* is composed, every diff up to
    *F* is resolved (waited for if needed), so the temporal model never misses
    a change or a move.
-3. **Holdback.** Frame *F* is due at `captured + holdbackMs`. The loop sleeps
+3. **Holdback.** Frame *F* is due at `captured + delay`, where the delay is
+   `holdbackMs` or the adaptive delay (below). The loop sleeps
    on the timer until the next due time and shows frames in capture order at
    the source's cadence. If several are due at once (presenter late), the
    newest is shown and the older ones count as dropped.
@@ -129,6 +133,47 @@ held but not shown until the first `submit_regions` arrives; then the newest
 held frame is composed immediately. Snapshots from a previous source are
 dropped on `start_capture`.
 
+### Adaptive delay
+
+`stream.adaptiveDelay` (on by default) lets the delay move between
+`holdbackMs` (`PipelineOptions::holdback_ms`) and `stream.maxDelayMs`
+(`max_delay_ms`, default 400, at most 1000), so a check that takes longer
+than the hold-back (a busy PC, OCR of a long page) still lands before its
+frames go out, instead of those frames leaving unverified. Off, or with both
+equal, the delay is fixed at `holdbackMs`. It costs no work: it only changes
+when frames are shown, never how often anything is read.
+
+- **What it measures** (`delay::AdaptiveDelay`). When a batch of changed tiles
+  is sent for reading, the compose thread notes the capture time of the frame
+  that first showed the oldest of those changes (`Sweep::pending_since`, from
+  `TileTimes::shown_ms`; moving-picture tiles left out, since they're paced on
+  purpose). When that check lands (`Command::Verified`), the wait is now minus
+  that time: how long content sat on screen before Veil knew what it was.
+  Refresh re-reads aren't measured (that content was checked before).
+- **The target** is the 90th percentile of the waits from the last 10 s (at
+  most 128) plus a 12 ms margin, clamped to the two limits. One slow read
+  among many fast ones doesn't move it; with fewer than 3 waits the
+  second-slowest counts. Without any waits (nothing changing) the delay holds
+  where it is.
+- **How it moves.** Up at once toward the target, at most 250 ms per second,
+  so the picture slows down smoothly instead of jumping. Down only after the
+  target has stayed lower for 3 s, at 100 ms per second, so it doesn't saw up
+  and down with every check. Frames already waiting keep their capture times:
+  a longer delay just shows them later, a shorter one shows the due ones at
+  once (several due at once are presented newest first, as above).
+- **Never past the ring.** The delay is capped at what the frame ring can
+  hold at the current capture rate (slots minus two, times the gap between
+  frames). At 1080p that's about a second at 60 fps; at 4K/144 Hz, about
+  150 ms.
+- **Seen by the engine.** `PipelineStats::delay_ms` is the delay in use
+  (`Status.latencyMs` includes it). Stream reports note the setting and the
+  longest delay reached, and classify a near miss against the delay in use
+  when its check came back, never below `holdbackMs`.
+
+The stream's sound isn't delayed (see
+[discord-integration.md](discord-integration.md)), so it runs ahead of the
+picture by the delay in use.
+
 ## Temporal model
 
 Implements architecture.md exactly, with two conservative details:
@@ -147,6 +192,16 @@ Implements architecture.md exactly, with two conservative details:
 - `mark_verified` only verifies tiles fully inside the union of the given
   rects; desktop→local mapping rounds *inward* for verification and *outward*
   for covers.
+- **Vouching** (`Pipeline::vouch(at_ms, rects)`): the browser extension's
+  word for a page's text area, as the page was at `at_ms` (engine clock).
+  It verifies, like a check, the newest frame captured at or before `at_ms`
+  in the tiles fully inside the rects, so the epoch that frame is in counts
+  as checked, earlier and later epochs don't. Tiles that are then checked
+  as of the newest frame stop waiting for the extension (`Sweep::vouched`)
+  and aren't sent for reading; a tile that changed after `at_ms` keeps
+  waiting for the next report. The engine sends it right after the
+  regions that cover what the extension found, and only under the guards in
+  [browser-extension.md](browser-extension.md#what-the-engine-does-with-it).
 
 Pending areas from the selected snapshots are intersected with unverified
 tiles; merged tile runs are clipped to the pending area and covered as
@@ -304,7 +359,12 @@ the two agree).
   rounded pill, Segoe UI Variable Text (Segoe UI fallback), semibold,
   size scaled to the source height (13 px at 1080p). Falls back to "Hidden by
   Veil" if the typed text doesn't fit, skipped if the pill doesn't fit or
-  would overlap a bigger cover's pill. Colours from
+  would overlap a bigger cover's pill. Text layout is the expensive part, so
+  labels are drawn into a transparent layer of their own only when the
+  labelled covers, the frame size, the label setting or the colours change
+  (`LabelCache`), and each frame copies just the pills from that layer onto
+  the composed frame (`Gfx::draw_over`, `ps_layer`). A cover that moves
+  draws its labels again. Colours from
   `veil_core::compose::palette`: a dark pill with light text, or, with
   `style.matchTheme` and a light theme, a white pill with dark text. The Spotlight curtain (category
   `spotlight`) gets no label (`style::has_stream_label`) and the highlight
@@ -380,10 +440,39 @@ every tile, so everything that moves is read back together in one batch.
 The moment the tile holds still it goes out at once: "still" is three of
 its own frame times without a change, between 50 ms (a 60 fps video) and
 150 ms. So the frame a video pauses on, the end of an animation and a menu
-that opens over a game are read without waiting for the interval. Text
-that appears inside a picture that keeps moving is read at the next
-interval boundary: at most the interval plus one read later (about 0.65 s
-by default). `motionCheckMs = 0` reads every change, as before.
+that opens over a game are read without waiting for the interval.
+
+The same holds for part of a tile (**fresh still detail**, `still`). The
+diff shader keeps, for every pixel, how many comparisons in a row it has
+stayed within 1 (of 255) per channel of the frame before: rounding,
+nothing more, so the slow parts of a picture next to text don't pass as
+still (half a byte a pixel on the GPU, 1 MB at 1080p). Per tile it counts
+the pixels that reach four in this comparison, exactly then, and sit on an
+edge: a luma step of at least 48 to the pixel right of them, and apart
+from those, to the pixel below them. A tile with at least 16 of each has
+something new at rest on it (a line of chat, a subtitle, a killfeed entry,
+a lobby code, a notification over a game). Text strokes and the outlines
+of things drawn over the picture have edges both ways; flat areas,
+gradients and noise have none, and a flat shape sliding over the picture
+(whose inside holds still while it covers it) only along the side it
+slides along. Anti-aliased edges and see-through panels move less than the
+picture behind them, so where it moves slowly a few of their pixels pass
+as still now and then; 16 keeps those out (4 let through 35 times as many
+in the perf benchmark's video). If the tile is animated and has a change
+waiting, it goes out with the next batch instead of at the interval, and
+twice more 250 ms apart while the detail stays, since one read of text
+over a moving picture can fail where the picture behind it is as light as
+the text (`Sweep::fresh_detail`); then it follows the interval again.
+Detail that comes to rest within 250 ms of the last time isn't new
+(something that flickers). The tiles around it go with it, since a line of
+text runs on past the tile it came to rest in, to the side or across a
+tile row, and OCR's context stops at a held tile. Each pixel counts once
+per stay, so text that stays costs nothing after that, and a line replaced
+in place comes to rest again and is read again. Text that moves with the
+picture (a sign in a game world, a name over a moving player, credits
+rolling) is read at the next interval boundary: at most the interval plus
+one read later (about 0.65 s by default). `motionCheckMs = 0` reads every
+change, as before.
 
 Pacing never applies where content is covered until checked: tiles inside
 a pending area (`TemporalModel::pending_tiles`) are always sent at once, so
@@ -407,6 +496,10 @@ all of these hold, checked every time the tile could be sent:
 - it isn't under a cover of the frame last composed: a picture with
   something hidden on it is read as usual, so a detection that is still
   there stays covered and one that has gone takes its cover with it;
+- no read is owed to something new that came to rest on it (fresh still
+  detail, above): text drawn straight onto the picture goes out with the
+  next batch about four frames after it appears, twice more while it
+  stays, and then the tile is held again;
 - it is a *picture* by its pixels (`Sweep::is_picture`): animated (above)
   and dense, at least 90% of the tile's pixels changed in its last
   unexplained change and on average over the recent ones (the diff
@@ -434,14 +527,26 @@ pending anyway), while sensing is stalled or after a crash, and areas don't
 survive a compose-thread restart (until the engine sends new ones,
 everything is read as usual).
 
-What this can miss, and why both are off by default: text drawn straight
-onto a moving picture with no background of its own (in-game chat with a
-shadow, a killfeed, subtitles burned into a video) can leave enough of a
-tile changing to count as picture. In game mode such text is covered up to
-about 2.15 s after it appears instead of 0.65 s; with skip on it isn't read
-while the picture keeps moving, and a line that starts on a tile read as
-usual is read only up to the held picture (the perf benchmark's fake
-address drawn on the moving picture shows both, see Perf notes).
+**Browser pages** (`Pace::Extension(BROWSER_CHECK_MS)`, 2 s). The engine
+also sends the text area of every page the browser extension reports
+`complete` ([browser-extension.md](browser-extension.md)). There any changed
+tile, picture or not, waits up to 2 s for the extension to vouch for it
+(`Sweep::awaits_vouch`); a vouch takes it off the list unread, and when the
+2 s pass OCR reads it as usual (the safety net). It never applies to tiles
+in a pending area, under a cover of the last composed frame, or under
+Paranoid, and where it overlaps another pace the other one wins
+(`pace::more_reading`), since that one holds only moving pictures.
+
+What this can miss, and why both are off by default: text that moves with
+the picture (a sign in a game world, a name over a moving player, a page
+scrolling inside a video, a note held up in a video call) is part of the
+picture. In game mode it is covered up to about 2.15 s after it appears
+instead of 0.65 s; with skip on it isn't read while the picture keeps
+moving. Text that holds still on the picture is read about four frames
+after it appears either way (fresh still detail), unless it never holds
+still for four frames (text that pulses or shimmers, subtitles in a video
+whose noise shifts them on every frame), or its strokes have too little
+contrast to count as detail.
 
 **Settle re-read** (`sweep`, kind `Recheck`). Every 40 ms the tiles that are
 unverified at the newest frame, have been quiet for 150 ms, aren't queued and
@@ -751,7 +856,8 @@ not implemented.
 - Ring: up to 768 MB of slots (24 at 4K, 52 at 1440p, capped at 64), created
   lazily. 4K at 144 Hz with 100 ms holdback needs ~18 slots. Longer holdbacks
   at 4K/144 Hz drop incoming frames when the ring is full (output fps drops,
-  protection doesn't).
+  protection doesn't); the adaptive delay never grows past what the ring
+  holds.
 - Analysis readback is ≤ 4 MP per send, and happens only when sensing will
   read it right away (the analysis gate).
 - Measured with `veil-engine`'s `perf` benchmark (release build, 1080p at
@@ -763,25 +869,26 @@ not implemented.
 
   | On screen | Before | Now |
   |---|---|---|
-  | nothing changing | 5.5% | 3.3% |
-  | a blinking text caret | 14.5% | 3.3% |
-  | a small spinner | 58.4% | 9.8% |
+  | nothing changing | 5.5% | 0.8% |
+  | a blinking text caret | 14.5% | 1.4% |
+  | a small spinner | 58.4% | 10.7% |
   | full-window video at 60 fps | 144.9% | 25.2% |
-  | typing | 16.6% | 6.4% |
-  | continuous scrolling | 184.0% | 68.0% |
+  | typing | 16.6% | 3.3% |
+  | continuous scrolling | 184.0% | 37.5% |
 
-  A new fake address was hidden 16–77 ms after it appeared (43–340 ms
-  before) in every row except video, where reading is paced: 68–484 ms
+  A new fake address was hidden 25–67 ms after it appeared (43–340 ms
+  before) in every row except video, where reading is paced: 109–370 ms
   (119–136 ms before; `motionCheckMs = 0` reads every change again, at
-  about the old cost). Its cover was gone 40–133 ms after it left (about
-  500 ms in video).
+  about the old cost). Its cover was gone 40–101 ms after it left (about
+  250 ms in video).
 
   Sharing the whole screen, with the same window on a desktop that had
   other things moving on it (so the numbers say more about the desktop
-  than the table above does): 161–270% before, about 30–75% now for
-  everything except scrolling, and 160–183% for a scrolling window that
-  doesn't fill the screen. That last case costs more than sharing the
-  window alone: the tiles a window's side edges run through hold the
+  than the table above does): 161–270% before, about 25–75% now for
+  everything except scrolling, and about 60% for a scrolling window that
+  doesn't fill the screen (88% on main, measured on the same desktop just
+  before; 160–183% on a busier one earlier). That last case costs more
+  than sharing the window alone: the tiles a window's side edges run through hold the
   neighbour's static pixels next to the window's moving ones, so they are
   read again with their context on every round (lines known from before
   cost a hash).
@@ -793,27 +900,36 @@ not implemented.
   is `VEIL_PERF_PLAIN=1`). Engine CPU (share of one core) and OCR engine
   time per second:
 
-  | Workload | Before (main) | Defaults (both off) | Every 2 s (game mode's pace) | Skip on |
-  |---|---|---|---|---|
-  | video | 24.4%, 76 ms | 20.9%, 73 ms | 16.6%, 42 ms | 18.4%, 52 ms |
-  | video, no boxes | | 29.1%, 70 ms | | 18.4%, 33 ms |
-  | game | 29.3%, 152 ms | 29.7%, 179 ms | 22.5%, 79 ms | 19.5%, 70 ms |
-  | game, no boxes | | 28.9%, 206 ms | | 23.6%, 50 ms |
+  | Workload | Defaults (both off) | Every 2 s (game mode's pace) | Skip on |
+  |---|---|---|---|
+  | video, main | 22.9%, 65 ms | 17.0%, 38 ms | 18.9%, 47 ms |
+  | video | 25.2%, 74 ms | 18.6%, 39 ms | 16.8%, 46 ms |
+  | video, no boxes | 20.7%, 62 ms | | 20.1%, 42 ms |
+  | game, main | 29.3%, 190 ms | 21.9%, 63 ms | 19.1%, 58 ms |
+  | game | 27.9%, 128 ms | 21.3%, 56 ms | 20.5%, 61 ms |
+  | game, no boxes | 30.5%, 146 ms | | 23.4%, 54 ms |
 
-  With the defaults nothing is paced, so the work is the same as before
-  (the CPU differences are run-to-run noise). Game mode needs a focused
+  "Main" is the build before fresh still detail. Game mode needs a focused
   game and the stage never takes the focus, so the "every 2 s" column sets
-  `motionCheckMs` to 2000 for every moving picture instead: the fake
-  address drawn on the moving picture was hidden 1.0–2.4 s after it
-  appeared and its cover went about 2 s after it left. With skip on, that
-  address (text drawn straight onto the moving picture, no background of
-  its own) wasn't hidden within 6 s in 9 of 12 tries (the other three
-  took 0.4–3.6 s): the case skip gives up, which is why it is off by
-  default. Before held pictures were handed to sensing, skip saved almost
-  nothing here: the tiles along the pictures' edges and boxes are read as
-  usual, and their OCR context took in the whole picture each time. What
-  is left of the CPU is mostly capture and compositing at 60 fps, which
-  none of this changes.
+  `motionCheckMs` to 2000 for every moving picture instead. The fake
+  address is drawn straight onto the moving picture with no background of
+  its own, so its tiles still count as picture: the case pacing gives up.
+  It was hidden after:
+
+  | Workload | Defaults (both off) | Every 2 s (game mode's pace) | Skip on |
+  |---|---|---|---|
+  | video, main | 67–373 ms | 0.3–1.1 s | 370 ms once, not within 6 s twice |
+  | video | 109–370 ms | 83–135 ms | 108–127 ms |
+  | game, main | 100–572 ms | 1.0–3.0 s | not within 6 s (3 of 3) |
+  | game | 84–118 ms | 108–127 ms | 101–109 ms |
+
+  and its cover went 20–265 ms after it left (about 2 s on main at game
+  mode's pace). Fresh still detail marked 1.5–4.8 tiles a second (its
+  neighbours included) on these pictures and costs no more CPU than the
+  run-to-run noise. The CPU left over is mostly capture and compositing at
+  60 fps, which none of this changes; with skip on, what is read is the
+  tiles along the pictures' edges and boxes, and whatever comes to rest
+  on them.
 - The compose loop sleeps on a high-resolution waitable timer, so frames go
   out within ~1 ms of their due time.
 - The highlight overlay redraws only the areas around old and new highlights

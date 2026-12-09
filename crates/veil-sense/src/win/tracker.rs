@@ -16,7 +16,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -102,6 +102,22 @@ thread_local! {
 /// How long an appearance time is kept for a window not yet listed.
 const APPEARED_KEEP_MS: u64 = 2000;
 
+/// When a top-level window last appeared, went, moved, was minimized or
+/// restored, or came to the front (`veil_core::clock`). `u64::MAX` while
+/// that isn't known: the hooks aren't all in place.
+static LAST_CHANGE_MS: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// See [`LAST_CHANGE_MS`].
+pub(crate) fn last_window_change_ms() -> u64 {
+    LAST_CHANGE_MS.load(Ordering::SeqCst)
+}
+
+fn note_window_change(now: u64) {
+    // Only ever forward; "unknown" (MAX) stays unknown, since max(MAX, now)
+    // is MAX.
+    LAST_CHANGE_MS.fetch_max(now, Ordering::SeqCst);
+}
+
 unsafe extern "system" fn on_win_event(
     _hook: HWINEVENTHOOK,
     event: u32,
@@ -126,6 +142,10 @@ unsafe extern "system" fn on_win_event(
         }
     }
     let now = now_ms();
+    // A new title changes nothing over other windows.
+    if event != EVENT_OBJECT_NAMECHANGE {
+        note_window_change(now);
+    }
     if matches!(
         event,
         EVENT_OBJECT_CREATE | EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED | EVENT_SYSTEM_MINIMIZEEND
@@ -228,14 +248,19 @@ fn run(
         if active && hooks.is_empty() {
             hooks = install(ACTIVE_HOOKS);
             if hooks.len() < ACTIVE_HOOKS.len() {
+                LAST_CHANGE_MS.store(u64::MAX, Ordering::SeqCst);
                 shared.set_health(
                     CHECK_WINDOWS,
                     false,
                     "Some window events are unavailable; polling instead",
                 );
+            } else {
+                // Whatever happened before the hooks is unknown: count it as now.
+                LAST_CHANGE_MS.store(now_ms(), Ordering::SeqCst);
             }
         } else if !active && !hooks.is_empty() {
             uninstall(&mut hooks);
+            LAST_CHANGE_MS.store(u64::MAX, Ordering::SeqCst);
         }
 
         let timeout = tracker.wait_ms(now_ms(), active);

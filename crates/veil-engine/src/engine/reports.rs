@@ -43,6 +43,10 @@ impl Engine {
             unix_ms: self.clock.unix_ms(),
             strictness: cfg.strictness,
             holdback_ms: cfg.stream.holdback_ms,
+            max_delay_ms: cfg
+                .stream
+                .adaptive_delay
+                .then(|| cfg.stream.delay_range_ms().1),
             checking_ms: stats.checking_ms,
         };
         inner.report = Some(ReportBuilder::new(start));
@@ -81,9 +85,11 @@ impl Engine {
             fail_safe: failsafe_engaged(inner),
         };
         let checking = inner.pipeline_stats.checking_ms;
+        let delay = inner.pipeline_stats.delay_ms;
         if let Some(r) = inner.report.as_mut() {
             r.flags(now, flags);
             r.checking(now, checking);
+            r.delay(delay);
         }
     }
 
@@ -95,7 +101,11 @@ impl Engine {
         }
         // Viewers weren't seeing the screen anyway: nothing can be late.
         let held = effective_panic(inner) || inner.session.paused;
-        let holdback_ms = inner.store.config().stream.holdback_ms;
+        // The delay frames get now (adaptive), never below the setting.
+        let holdback_ms = inner
+            .pipeline_stats
+            .delay_ms
+            .max(inner.store.config().stream.holdback_ms);
         let hidden_now = inner.stats.hidden_count;
         let catch = inner.ocr_read.map(|n| OcrCatch {
             read_ms: n.captured_ms,

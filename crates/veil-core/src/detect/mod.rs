@@ -272,6 +272,43 @@ impl DetectorSet {
         self.scan_with_context(text, ctx, &[])
     }
 
+    /// [`scan`](Self::scan) of `text` with the text around it as context
+    /// only: `before` and `after` (labels such as "Password" in the cell to
+    /// the left of a value) help detectors decide but are never reported.
+    /// Ranges are byte ranges into `text`; a find reaching into the context
+    /// is cut to `text`.
+    pub fn scan_between(
+        &self,
+        before: &str,
+        text: &str,
+        after: &str,
+        ctx: &TextContext<'_>,
+    ) -> Vec<Detection> {
+        if before.is_empty() && after.is_empty() {
+            return self.scan(text, ctx);
+        }
+        let mut joined = String::with_capacity(before.len() + text.len() + after.len() + 2);
+        joined.push_str(before);
+        joined.push('\n');
+        let start = joined.len();
+        joined.push_str(text);
+        let end = joined.len();
+        joined.push('\n');
+        joined.push_str(after);
+        let context = [0..start, end..joined.len()];
+        self.scan_with_context(&joined, ctx, &context)
+            .into_iter()
+            .filter_map(|mut d| {
+                let s = d.range.start.max(start);
+                let e = d.range.end.min(end);
+                (s < e).then(|| {
+                    d.range = (s - start)..(e - start);
+                    d
+                })
+            })
+            .collect()
+    }
+
     /// [`scan`](Self::scan) where `context` byte ranges of `text` are
     /// context only: labels repeated for lookups (see `layout`).
     pub(crate) fn scan_with_context(

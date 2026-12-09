@@ -134,7 +134,11 @@ impl Config {
         }
         self.app_rules.retain(|r| !r.exe.is_empty());
         self.app_rules.truncate(MAX_LIST_ENTRIES);
-        self.stream.holdback_ms = self.stream.holdback_ms.clamp(0, 1000);
+        self.stream.holdback_ms = self.stream.holdback_ms.clamp(0, MAX_DELAY_MS);
+        self.stream.max_delay_ms = self
+            .stream
+            .max_delay_ms
+            .clamp(self.stream.holdback_ms, MAX_DELAY_MS);
         self.style.blur_strength = self.style.blur_strength.clamp(1, 5);
         if !is_hex_color(&self.style.color) {
             self.style.color = StyleConfig::default().color;
@@ -390,8 +394,16 @@ pub struct StreamConfig {
     pub panic_mode: PanicMode,
     /// Text on the "Be right back" pause screen.
     pub pause_text: String,
-    /// How long frames are held back so checks can finish before viewers see them.
+    /// How long frames are held back so checks can finish before viewers
+    /// see them. With `adaptive_delay`, the shortest delay.
     pub holdback_ms: u32,
+    /// Move the delay up and down with how long checks take: longer while
+    /// reading is slow (so checks still finish before viewers see a frame),
+    /// back down to `holdback_ms` when it's fast. See docs/capture.md.
+    pub adaptive_delay: bool,
+    /// The longest the adaptive delay may grow to, ms: `holdback_ms..=`
+    /// [`MAX_DELAY_MS`].
+    pub max_delay_ms: u32,
     /// How long "Protection off" lasts when no time is given (the hotkey,
     /// the tray, Discord's stream bar), in minutes:
     /// 1..=[`PROTECTION_OFF_MAX_MINUTES`].
@@ -416,6 +428,21 @@ pub struct StreamConfig {
 /// The longest "Protection off" can last, in minutes.
 pub const PROTECTION_OFF_MAX_MINUTES: u32 = 120;
 
+/// The longest stream delay, fixed or adaptive, in ms.
+pub const MAX_DELAY_MS: u32 = 1000;
+
+impl StreamConfig {
+    /// The delay limits this config asks for: (shortest, longest) in ms.
+    /// Equal when the delay is fixed.
+    pub fn delay_range_ms(&self) -> (u32, u32) {
+        if self.adaptive_delay {
+            (self.holdback_ms, self.max_delay_ms.max(self.holdback_ms))
+        } else {
+            (self.holdback_ms, self.holdback_ms)
+        }
+    }
+}
+
 impl Default for StreamConfig {
     fn default() -> Self {
         Self {
@@ -424,6 +451,8 @@ impl Default for StreamConfig {
             panic_mode: PanicMode::Black,
             pause_text: "Be right back".into(),
             holdback_ms: 100,
+            adaptive_delay: true,
+            max_delay_ms: 400,
             protection_off_minutes: 5,
             pause_detail: String::new(),
             pause_image: false,
@@ -828,11 +857,13 @@ impl PerformanceConfig {
 /// over a game or video, anything that holds still and anything already
 /// covered are read as before. See `crate::games` and docs/capture.md.
 ///
-/// Both ways of reading less are off by default: text drawn straight onto a
-/// moving picture (in-game chat, a killfeed, a subtitle) can pass as part of
-/// the picture, and would then be covered later (game mode) or not at all
-/// while it moves (skip). Pausing the highlights never changes the stream,
-/// so it is on.
+/// Both ways of reading less are off by default: text that moves with a
+/// moving picture (a sign in a game world, a name over a moving player, a
+/// page scrolling in a video) is part of the picture, and is then covered
+/// later (game mode) or not at all while it moves (skip). Text that comes to
+/// rest on the picture (chat, a killfeed, subtitles) is read at once either
+/// way (veil-capture's `still`). Pausing the highlights never changes the
+/// stream, so it is on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameConfig {
@@ -847,7 +878,7 @@ pub struct GameConfig {
     /// Skip videos and gameplay: a playing video (a block of moving picture
     /// the pixels prove) and the focused game's moving picture aren't read
     /// at all while they keep moving, only once they hold still. Text that
-    /// appears inside them can reach viewers unchecked.
+    /// moves with them can reach viewers unchecked.
     pub skip_moving_pictures: bool,
 }
 

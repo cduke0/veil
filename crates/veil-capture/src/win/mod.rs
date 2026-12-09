@@ -330,6 +330,10 @@ impl WinPipeline {
         self.send(Command::Verified(frame, rects.to_vec()));
     }
 
+    pub fn vouch(&self, at_ms: u64, rects: &[Rect]) {
+        self.send(Command::Vouched(at_ms, rects.to_vec()));
+    }
+
     pub fn set_options(&self, options: PipelineOptions) {
         let previous = std::mem::replace(&mut *self.shared.options.lock(), options.clone());
         let look_changed =

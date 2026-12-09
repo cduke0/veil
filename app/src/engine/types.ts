@@ -184,7 +184,15 @@ export interface DiscordIntegration {
   otherMods: OtherMod[];
 }
 
-export type ExternalTarget = "github" | "logs_folder" | "config_folder";
+/** The Veil browser extension's connection (Integrations, Browsers). */
+export interface BrowserIntegration {
+  /** This copy of Veil has the extension and its host. */
+  available: boolean;
+  /** Chrome, Edge, Brave and Chromium can reach Veil. */
+  registered: boolean;
+}
+
+export type ExternalTarget = "github" | "logs_folder" | "config_folder" | "browser_extension_folder";
 
 /** Where the updater is (`update-status`, docs/app.md#updates). */
 export type UpdateState = "idle" | "checking" | "downloading" | "up_to_date" | "ready" | "failed";
@@ -239,6 +247,9 @@ export interface HostApi {
     setEnabled(channel: DiscordChannel, enabled: boolean): Promise<DiscordIntegration>;
     repair(channel: DiscordChannel): Promise<DiscordIntegration>;
     restartDiscord(channel: DiscordChannel): Promise<void>;
+    browser(): Promise<BrowserIntegration>;
+    /** Point every Chromium browser at Veil again. Rejects with `sandboxed` in a VEIL_HOME dev run. */
+    browserConnect(): Promise<BrowserIntegration>;
   };
   /** Veil's own updates from GitHub Releases (docs/app.md#updates). */
   updates: {

@@ -496,10 +496,16 @@ impl Worker {
             hung.retain(|_, until| *until > now);
             hung.keys().copied().collect()
         };
+        // Pages the browser extension reports are read by it, not here.
+        let extension = self.shared.extension_windows();
         let targets = apptext::order_targets(
             apptext::in_scope(&windows, scope, shared_window)
                 .into_iter()
-                .filter(|w| !hung.contains(&w.id) && apptext::should_read(w, config))
+                .filter(|w| {
+                    !hung.contains(&w.id)
+                        && !extension.contains(&w.id)
+                        && apptext::should_read(w, config)
+                })
                 .collect(),
         );
 

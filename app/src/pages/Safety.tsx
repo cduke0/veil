@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Hourglass, ScanSearch, ShieldAlert, ShieldOff, Siren, Snowflake, Timer } from "lucide-react";
-import type { PanicMode } from "@shared/config";
+import { ArrowUpToLine, Gauge, Hourglass, ScanSearch, ShieldAlert, ShieldOff, Siren, Snowflake, Timer } from "lucide-react";
+import { MAX_DELAY_MS, type PanicMode } from "@shared/config";
 import { ConfigGate } from "@/components/ConfigGate";
 import { PauseScreenSection } from "@/components/PauseScreen";
 import { SaveIndicator } from "@/components/shell/SaveIndicator";
@@ -22,6 +22,8 @@ export function Safety() {
       <ConfigGate>
         {(config, update) => {
           const holdbackDefault = defaultHoldback(config.strictness);
+          const { holdbackMs, adaptiveDelay, maxDelayMs } = config.stream;
+          const longest = Math.max(holdbackMs, maxDelayMs);
           return (
             <PageBody>
               <Section title="If something goes wrong" description="Viewers get a covered, frozen or black frame, never your raw screen.">
@@ -59,25 +61,70 @@ export function Safety() {
                   <SettingRow
                     icon={<Timer />}
                     title="Safety hold-back"
-                    description={`Frames wait ${config.stream.holdbackMs} ms so checks finish before viewers see them. Stream sound isn't held back, so viewers hear it about that much sooner. ${STRICTNESS_COPY[config.strictness].name} suggests ${holdbackDefault} ms.`}
+                    description={
+                      adaptiveDelay
+                        ? `Frames wait at least ${holdbackMs} ms so checks finish before viewers see them. Stream sound isn't held back, so viewers hear it about that much sooner. ${STRICTNESS_COPY[config.strictness].name} suggests ${holdbackDefault} ms.`
+                        : `Frames wait ${holdbackMs} ms so checks finish before viewers see them. Stream sound isn't held back, so viewers hear it about that much sooner. ${STRICTNESS_COPY[config.strictness].name} suggests ${holdbackDefault} ms.`
+                    }
                     control={
                       <div className="w-56 pt-4">
                         <Slider
                           label="Safety hold-back"
                           min={0}
-                          max={1000}
+                          max={MAX_DELAY_MS}
                           step={10}
-                          value={config.stream.holdbackMs}
-                          valueText={`${config.stream.holdbackMs} milliseconds`}
-                          onChange={(v) => update((c) => (c.stream.holdbackMs = v))}
+                          value={holdbackMs}
+                          valueText={`${holdbackMs} milliseconds`}
+                          onChange={(v) =>
+                            update((c) => {
+                              c.stream.holdbackMs = v;
+                              // The longest delay is never shorter than the shortest.
+                              if (c.stream.maxDelayMs < v) c.stream.maxDelayMs = v;
+                            })
+                          }
                           marks={[
                             { value: 0, label: "Snappy" },
-                            { value: 1000, label: "Safest" },
+                            { value: MAX_DELAY_MS, label: "Safest" },
                           ]}
                         />
                       </div>
                     }
                   />
+                  <SwitchRow
+                    icon={<Gauge />}
+                    title="Stretch the delay when checks are slow"
+                    description={
+                      adaptiveDelay
+                        ? `When your PC is busy and checks take longer, frames wait longer too (up to ${longest} ms) so they still finish in time. The delay eases back down once things are quick again. It costs no extra CPU.`
+                        : `Frames always wait ${holdbackMs} ms, even when a check takes longer. Something new on screen can then show for a moment before it's covered.`
+                    }
+                    checked={adaptiveDelay}
+                    onChange={(on) => update((c) => (c.stream.adaptiveDelay = on))}
+                  />
+                  {adaptiveDelay && (
+                    <SettingRow
+                      icon={<ArrowUpToLine />}
+                      title="Longest delay"
+                      description={`The delay never grows past ${longest} ms. If a check takes longer still, new windows and pop-ups stay covered as “checking” until it lands.`}
+                      control={
+                        <div className="w-56 pt-4">
+                          <Slider
+                            label="Longest delay"
+                            min={0}
+                            max={MAX_DELAY_MS}
+                            step={10}
+                            value={longest}
+                            valueText={`${longest} milliseconds`}
+                            onChange={(v) => update((c) => (c.stream.maxDelayMs = Math.max(v, c.stream.holdbackMs)))}
+                            marks={[
+                              { value: 0, label: "Shortest" },
+                              { value: MAX_DELAY_MS, label: "1 s" },
+                            ]}
+                          />
+                        </div>
+                      }
+                    />
+                  )}
                 </Card>
               </Section>
 

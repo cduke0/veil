@@ -151,15 +151,28 @@ export interface NearMissRow {
   tone: "ok" | "neutral" | "warn";
 }
 
-/** The near misses, in the order they're shown, leaving out what didn't happen. */
-export function nearMissRows(n: NearMisses, holdbackMs: number): NearMissRow[] {
+/** The stream delay a report ran with: "100 ms hold-back", or "100–400 ms delay, at most 240 ms used". */
+export function delaySummary(r: Pick<StreamReport, "holdbackMs" | "maxDelayMs" | "peakDelayMs">): string {
+  if (r.maxDelayMs === undefined || r.maxDelayMs <= r.holdbackMs) return `${r.holdbackMs} ms hold-back`;
+  const range = `${r.holdbackMs}–${r.maxDelayMs} ms delay`;
+  return r.peakDelayMs !== undefined && r.peakDelayMs > r.holdbackMs ? `${range}, at most ${r.peakDelayMs} ms used` : range;
+}
+
+/**
+ * The near misses, in the order they're shown, leaving out what didn't
+ * happen. `adaptive`: the delay moved with how long checks took, so it had
+ * no single length.
+ */
+export function nearMissRows(n: NearMisses, holdbackMs: number, adaptive = false): NearMissRow[] {
   const rows: NearMissRow[] = [];
   if (n.heldBack) {
     rows.push({
       key: "held_back",
       label: "Caught in the hold-back",
       value: String(n.heldBack),
-      detail: `Covered within the ${holdbackMs} ms hold-back of the frame Veil read it in, so those frames never showed it.`,
+      detail: adaptive
+        ? "Covered before the frame Veil read it in reached viewers, so those frames never showed it."
+        : `Covered within the ${holdbackMs} ms hold-back of the frame Veil read it in, so those frames never showed it.`,
       tone: "ok",
     });
   }
@@ -177,7 +190,9 @@ export function nearMissRows(n: NearMisses, holdbackMs: number): NearMissRow[] {
       key: "late",
       label: "Covered a moment late",
       value: String(n.late),
-      detail: `Covered after the hold-back ran out: viewers may have seen it for up to ${formatMs(n.lateMaxMs)}. A longer hold-back (General) gives Veil more time.`,
+      detail: adaptive
+        ? `Covered after the delay ran out: viewers may have seen it for up to ${formatMs(n.lateMaxMs)}. A longer hold-back or longest delay (Stream safety) gives Veil more time.`
+        : `Covered after the hold-back ran out: viewers may have seen it for up to ${formatMs(n.lateMaxMs)}. A longer hold-back (Stream safety) gives Veil more time.`,
       tone: "warn",
     });
   }

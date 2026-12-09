@@ -21,6 +21,7 @@
 //! `%LOCALAPPDATA%`, `HKCU` and process table.
 
 pub mod asar;
+pub mod browser;
 pub mod discover;
 #[doc(hidden)]
 pub mod fixture;

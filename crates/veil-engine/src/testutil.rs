@@ -143,6 +143,7 @@ pub struct PipeState {
     pub stops: usize,
     pub submitted: Vec<RegionSnapshot>,
     pub verified: Vec<(FrameId, Vec<Rect>)>,
+    pub vouched: Vec<(u64, Vec<Rect>)>,
     pub options: Option<PipelineOptions>,
     pub panic: bool,
     pub paused: bool,
@@ -250,6 +251,11 @@ impl FramePipeline for FakePipeline {
         s.verified.push((frame, rects.to_vec()));
         s.log.push("verify");
     }
+    fn vouch(&self, at_ms: u64, rects: &[Rect]) {
+        let mut s = self.state.lock();
+        s.vouched.push((at_ms, rects.to_vec()));
+        s.log.push("vouch");
+    }
     fn set_options(&self, options: PipelineOptions) {
         self.state.lock().options = Some(options);
     }
@@ -309,6 +315,9 @@ pub struct SenseState {
     pub vault: Option<Option<Arc<veil_core::detect::VaultMatcher>>>,
     pub scope: Option<(Option<Rect>, Option<WindowId>)>,
     pub own: Vec<WindowId>,
+    pub extension: Vec<WindowId>,
+    /// `last_window_change_ms` (0 unless a test sets it).
+    pub last_window_change_ms: u64,
     pub frames: Vec<FrameId>,
     pub stopped: bool,
     pub last_exclude: Vec<u32>,
@@ -337,6 +346,12 @@ impl Sensor for FakeSense {
     }
     fn set_own_windows(&self, windows: Vec<WindowId>) {
         self.state.lock().own = windows;
+    }
+    fn set_extension_windows(&self, windows: Vec<WindowId>) {
+        self.state.lock().extension = windows;
+    }
+    fn last_window_change_ms(&self) -> u64 {
+        self.state.lock().last_window_change_ms
     }
     fn ready_for_frame(&self) -> bool {
         self.ready.load(Ordering::SeqCst)
@@ -480,6 +495,14 @@ pub struct FakePlatform {
     pub procs: Mutex<Vec<crate::perf::ProcSample>>,
     /// The roots `process_samples` was last asked for.
     pub proc_roots: Mutex<Vec<(veil_protocol::ProcessKind, u32)>>,
+    /// Browser page areas by browser process (`browser_pages`).
+    pub browser_pages: Mutex<HashMap<u32, Vec<crate::platform::BrowserPageArea>>>,
+    /// Monitor DPI per window (`window_dpi`); 96 when not set.
+    pub dpis: Mutex<HashMap<u64, u32>>,
+    /// `windows_above` per window: (bounds, pid); nothing above when not set,
+    /// `None` for windows listed in `above_unknown`.
+    pub above: Mutex<HashMap<u64, Vec<(Rect, u32)>>>,
+    pub above_unknown: Mutex<Vec<u64>>,
 }
 
 impl Default for FakePlatform {
@@ -519,6 +542,10 @@ impl Default for FakePlatform {
             minimized: Mutex::new(Vec::new()),
             procs: Mutex::new(Vec::new()),
             proc_roots: Mutex::new(Vec::new()),
+            browser_pages: Mutex::new(HashMap::new()),
+            dpis: Mutex::new(HashMap::new()),
+            above: Mutex::new(HashMap::new()),
+            above_unknown: Mutex::new(Vec::new()),
         }
     }
 }
@@ -559,6 +586,30 @@ impl Platform for FakePlatform {
     }
     fn window_pid(&self, hwnd: u64) -> Option<u32> {
         self.pids.lock().get(&hwnd).copied()
+    }
+    fn browser_pages(&self, pid: u32) -> Vec<crate::platform::BrowserPageArea> {
+        self.browser_pages
+            .lock()
+            .get(&pid)
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn client_rect(&self, hwnd: u64) -> Option<Rect> {
+        self.browser_pages
+            .lock()
+            .values()
+            .flatten()
+            .find(|p| p.widget == hwnd)
+            .map(|p| p.rect)
+    }
+    fn window_dpi(&self, hwnd: u64) -> Option<u32> {
+        Some(self.dpis.lock().get(&hwnd).copied().unwrap_or(96))
+    }
+    fn windows_above(&self, hwnd: u64) -> Option<Vec<(Rect, u32)>> {
+        if self.above_unknown.lock().contains(&hwnd) {
+            return None;
+        }
+        Some(self.above.lock().get(&hwnd).cloned().unwrap_or_default())
     }
     fn minimize_window(&self, hwnd: u64) -> bool {
         if !self.pids.lock().contains_key(&hwnd) {

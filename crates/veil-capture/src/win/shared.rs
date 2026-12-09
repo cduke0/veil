@@ -79,6 +79,9 @@ pub enum Command {
     Stop,
     Regions(RegionSnapshot),
     Verified(FrameId, Vec<Rect>),
+    /// The browser extension read these desktop rects as of this engine
+    /// time (see `Pipeline::vouch`).
+    Vouched(u64, Vec<Rect>),
     Options(PipelineOptions),
     /// Read everything again soon (the rules changed).
     RecheckAll,

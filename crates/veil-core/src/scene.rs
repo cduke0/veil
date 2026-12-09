@@ -128,6 +128,9 @@ pub enum CandidateSource {
     Window,
     /// Reported by the Discord mod from Discord's own DOM.
     DiscordDom,
+    /// Reported by the browser extension from the page (text run through
+    /// the engine's detectors, password fields).
+    Browser,
     /// Click-to-hide or drag-a-box.
     Manual,
 }

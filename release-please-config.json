@@ -29,7 +29,8 @@
         { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
         { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" },
         { "type": "json", "path": "app/package.json", "jsonpath": "$.version" },
-        { "type": "json", "path": "mod/package.json", "jsonpath": "$.version" }
+        { "type": "json", "path": "mod/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "browser/package.json", "jsonpath": "$.version" }
       ]
     }
   }

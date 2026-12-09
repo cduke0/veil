@@ -14,6 +14,7 @@ import {
   HIDE_STYLES,
   highlightsStartOn,
   isChannelId,
+  MAX_DELAY_MS,
   OVERLAY_RANGES,
   PERFORMANCE_LIMITS,
   PROTECTION_OFF_MAX_MINUTES,
@@ -209,7 +210,9 @@ export function sanitizeConfig(input: Config): Config {
     .map((r) => ({ ...r, exe: normalizeExe(r.exe) }))
     .filter((r) => r.exe.length > 0)
     .slice(0, 500);
-  c.stream.holdbackMs = Math.min(1000, Math.max(0, Math.round(c.stream.holdbackMs)));
+  c.stream.holdbackMs = Math.min(MAX_DELAY_MS, Math.max(0, Math.round(c.stream.holdbackMs)));
+  c.stream.adaptiveDelay = c.stream.adaptiveDelay !== false;
+  c.stream.maxDelayMs = Math.min(MAX_DELAY_MS, Math.max(c.stream.holdbackMs, Math.round(c.stream.maxDelayMs ?? 400)));
   const perf = c.performance;
   const [fpsLo, fpsHi] = PERFORMANCE_LIMITS.maxFps;
   perf.maxFps = Math.max(0, Math.round(perf.maxFps));
@@ -273,6 +276,9 @@ export function mockReport(opts: {
   hidden: { atMs: number; category: Category }[];
   spans?: ReportSpan[];
   holdbackMs?: number;
+  /** The adaptive delay's ceiling and the longest it reached; left out for a fixed delay. */
+  maxDelayMs?: number;
+  peakDelayMs?: number;
   strictness?: Config["strictness"];
   heldBack?: number;
   late?: number;
@@ -316,6 +322,10 @@ export function mockReport(opts: {
     durationMs,
     strictness: opts.strictness ?? "balanced",
     holdbackMs: opts.holdbackMs ?? 100,
+    ...(opts.maxDelayMs !== undefined && {
+      maxDelayMs: opts.maxDelayMs,
+      peakDelayMs: Math.min(opts.maxDelayMs, Math.max(opts.holdbackMs ?? 100, opts.peakDelayMs ?? opts.holdbackMs ?? 100)),
+    }),
     hiddenTotal: opts.hidden.length,
     byCategory,
     peakHidden: Math.min(opts.hidden.length, 6),
@@ -1140,6 +1150,10 @@ export class MockEngine {
       hidden: stream.hidden,
       spans: stream.spans,
       holdbackMs: this.config.stream.holdbackMs,
+      ...(this.config.stream.adaptiveDelay && {
+        maxDelayMs: this.config.stream.maxDelayMs,
+        peakDelayMs: this.config.stream.holdbackMs + 40,
+      }),
       strictness: this.config.strictness,
       heldBack: Math.round(stream.hidden.length * 0.3),
       late: stream.hidden.length >= 5 ? 1 : 0,

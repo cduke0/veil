@@ -11,6 +11,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod args;
+mod browser;
 mod commands;
 #[cfg(windows)]
 mod dialog;
@@ -98,6 +99,8 @@ fn main() {
             commands::integrations_set_enabled,
             commands::integrations_repair,
             commands::integrations_restart_discord,
+            commands::integrations_browser,
+            commands::integrations_browser_connect,
             commands::open_test_sheet,
             commands::close_test_sheet,
             commands::send_test_notification,
