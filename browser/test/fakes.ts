@@ -107,6 +107,24 @@ export class FakeChrome implements BackgroundChrome {
     },
   };
 
+  titles: string[] = [];
+  icons: Record<string, string>[] = [];
+  action = {
+    setTitle: async (d: { title: string }): Promise<void> => {
+      this.titles.push(d.title);
+    },
+    setIcon: async (d: { path: Record<string, string> }): Promise<void> => {
+      this.icons.push(d.path);
+    },
+  };
+
+  /** The toolbar popup opens its port. */
+  connectPopup(): FakePort {
+    const p = new FakePort("veil-popup", { id: this.runtime.id, url: `chrome-extension://${this.runtime.id}/popup.html` });
+    this.runtime.onConnect.emit(p);
+    return p;
+  }
+
   /** A content script in `tab` opens its port. */
   connectContent(tab: Tab, url = tab.url): FakePort {
     const p = new FakePort("veil", { id: this.runtime.id, frameId: 0, tab: { id: tab.id, windowId: tab.windowId, url } });

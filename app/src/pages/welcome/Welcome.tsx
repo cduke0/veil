@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AppWindow, ArrowLeft, ArrowRight, BellRing, Check, FileText, FlaskConical, Lock, MessageSquare, RotateCw, ShieldCheck, Square, WifiOff } from "lucide-react";
+import { BrowsersPanel } from "@/components/browsers/BrowsersPanel";
 import { CategoryGroups } from "@/components/CategoryGroups";
 import { ConfigGate } from "@/components/ConfigGate";
 import { HidePreview, StylePicker } from "@/components/HideStyle";
@@ -24,7 +25,7 @@ import { isActive } from "@/store/derive";
 import { useHost, useStore, useVeil } from "@/store/react";
 import { sendTestNotification, startPractice } from "@/engine/practice";
 
-const STEPS = ["Welcome", "Protect", "Your words", "Style", "Discord", "Try it", "Done"] as const;
+const STEPS = ["Welcome", "Protect", "Your words", "Style", "Discord", "Browser", "Try it", "Done"] as const;
 
 function StepHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
@@ -242,6 +243,19 @@ function DiscordStep() {
   );
 }
 
+function BrowserStep() {
+  return (
+    <>
+      <StepHeader title="Using a web browser?">
+        Add Veil's extension and it reads pages from inside your browser: lighter for your PC, and text is found exactly. It's optional. Without it,
+        Veil still covers web pages by reading the screen.
+      </StepHeader>
+      <BrowsersPanel variant="setup" />
+      <p className="mt-4 text-xs text-fg-3">You can add it later on the Browsers page.</p>
+    </>
+  );
+}
+
 function PracticeStep() {
   const store = useStore();
   const host = useHost();
@@ -411,7 +425,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
     document.getElementById(MAIN_ID)?.scrollTo({ top: 0 });
   }, [step]);
 
-  const body = [<Intro key="0" />, <ProtectStep key="1" />, <WordsStep key="2" />, <StyleStep key="3" />, <DiscordStep key="4" />, <PracticeStep key="5" />, <DoneStep key="6" />][step];
+  const body = [<Intro key="0" />, <ProtectStep key="1" />, <WordsStep key="2" />, <StyleStep key="3" />, <DiscordStep key="4" />, <BrowserStep key="5" />, <PracticeStep key="6" />, <DoneStep key="7" />][step];
 
   return (
     <div className="flex h-full flex-col">
@@ -471,7 +485,7 @@ export function Welcome({ onDone }: { onDone: () => void }) {
             </span>
             {step < last ? (
               <Button key="next" variant="primary" size="lg" iconEnd={<ArrowRight />} onClick={() => go(step + 1)}>
-                {step === 0 ? "Get started" : step === 5 ? "Finish" : "Continue"}
+                {step === 0 ? "Get started" : step === last - 1 ? "Finish" : "Continue"}
               </Button>
             ) : (
               <Button key="open" variant="primary" size="lg" iconEnd={<ArrowRight />} onClick={finish}>

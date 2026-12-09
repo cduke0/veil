@@ -16,12 +16,14 @@ export interface Timers {
 
 export interface HostLinkDeps extends Timers {
   connectNative(): Port;
-  /** Reads (and so clears) chrome.runtime.lastError after a disconnect. */
-  consumeLastError(): void;
+  /** Reads (and so clears) chrome.runtime.lastError after a disconnect: its message. */
+  consumeLastError(): string | undefined;
   /** The host is up: attach now. Fires on connect and on `hostConnected`. */
   onReady(): void;
   /** `browserActive` from the engine, or false when the host goes away. */
   onActive(active: boolean): void;
+  /** The host went away (or never started), with the browser's reason. */
+  onDown(reason: string | undefined): void;
 }
 
 interface Pending {
@@ -98,11 +100,12 @@ export class HostLink {
       if (this.port === port) this.onMessage(msg);
     });
     port.onDisconnect.addListener(() => {
-      this.deps.consumeLastError();
+      const reason = this.deps.consumeLastError();
       if (this.port !== port) return;
       this.port = null;
       this.failPending();
       this.deps.onActive(false);
+      this.deps.onDown(reason);
       this.scheduleRetry();
     });
     this.deps.onReady();

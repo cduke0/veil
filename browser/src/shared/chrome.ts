@@ -8,6 +8,7 @@ export interface ChromeEvent<F extends (...args: never[]) => unknown> {
 
 export interface MessageSender {
   id?: string;
+  url?: string;
   frameId?: number;
   tab?: { id?: number; windowId: number; url?: string };
 }
@@ -70,6 +71,22 @@ export interface BackgroundChrome {
   };
   scripting: {
     executeScript(injection: { target: { tabId: number; allFrames?: boolean }; files: string[] }): Promise<unknown>;
+  };
+  /** The toolbar button (the manifest's `action`). */
+  action?: {
+    setTitle(details: { title: string }): Promise<void>;
+    setIcon(details: { path: Record<string, string> }): Promise<void>;
+  };
+}
+
+export interface PopupChrome {
+  runtime: {
+    connect(info: { name: string }): Port;
+    getManifest(): { version: string; version_name?: string };
+  };
+  tabs: {
+    query(q: { active: boolean; currentWindow: boolean }): Promise<Tab[]>;
+    reload(tabId: number): Promise<void>;
   };
 }
 

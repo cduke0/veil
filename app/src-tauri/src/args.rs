@@ -20,6 +20,7 @@ pub enum Page {
     Highlights,
     Hotkeys,
     Integrations,
+    Browsers,
     Privacy,
     General,
     Security,
@@ -59,6 +60,7 @@ fn parse_page(name: &str) -> Option<PageArg> {
         "highlights" | "overlay" => Page::Highlights,
         "hotkeys" => Page::Hotkeys,
         "integrations" | "discord" => Page::Integrations,
+        "browsers" | "browser" | "extension" => Page::Browsers,
         "privacy" | "about" => Page::Privacy,
         "general" | "settings" => Page::General,
         "security" | "pin" | "backup" => Page::Security,
@@ -161,6 +163,7 @@ mod tests {
         assert_eq!(parse(&["--page", "dashboard"]).page, Some(Page::Home));
         assert_eq!(parse(&["--page", "live"]).page, Some(Page::Home));
         assert_eq!(parse(&["--page", "discord"]).page, Some(Page::Integrations));
+        assert_eq!(parse(&["--page", "extension"]).page, Some(Page::Browsers));
         assert_eq!(parse(&["--page", "about"]).page, Some(Page::Privacy));
         assert_eq!(parse(&["--page", "settings"]).page, Some(Page::General));
         assert_eq!(parse(&["--page", "reports"]).page, Some(Page::Reports));

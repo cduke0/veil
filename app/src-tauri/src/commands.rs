@@ -131,6 +131,33 @@ pub async fn integrations_browser_connect() -> Result<BrowserIntegration, CallEr
     blocking(browser::connect).await
 }
 
+/// Veil's page in the store of browser `id`, opened in that browser.
+#[tauri::command]
+pub async fn integrations_browser_store(id: String) -> Result<(), CallError> {
+    blocking(move || {
+        let (url, exe) = browser::store_page(&id)?;
+        open_in(exe, &url)
+    })
+    .await
+}
+
+#[cfg(windows)]
+fn open_in(exe: Option<&str>, url: &str) -> Result<(), CallError> {
+    // That browser if Windows knows it by name, else the default one.
+    let opened = exe.is_some_and(|exe| {
+        crate::win::shell_run(std::ffi::OsStr::new(exe), std::ffi::OsStr::new(url)).is_ok()
+    });
+    if opened {
+        return Ok(());
+    }
+    open_path(std::ffi::OsStr::new(url))
+}
+
+#[cfg(not(windows))]
+fn open_in(_exe: Option<&str>, url: &str) -> Result<(), CallError> {
+    open_path(std::ffi::OsStr::new(url))
+}
+
 /// The practice sheet: a page of obviously fake private details
 /// (app/public/practice-sheet.html, self-contained, no network). The engine
 /// ignores every window of a Veil process (veil-core policy), so the sheet
@@ -354,10 +381,27 @@ pub async fn open_external(target: String) -> Result<(), CallError> {
             let _ = std::fs::create_dir_all(&dir);
             dir.into_os_string()
         }
-        "browser_extension_folder" => blocking(browser::extension_dir).await?.into_os_string(),
+        // Selected in its folder, ready to drag onto the extensions page.
+        "browser_extension_folder" => {
+            let dir = blocking(browser::extension_dir).await?;
+            return blocking(move || reveal_path(dir.as_os_str())).await;
+        }
         _ => return Err(CallError::bad_request("Unknown link.")),
     };
     blocking(move || open_path(&path)).await
+}
+
+#[cfg(windows)]
+fn reveal_path(path: &std::ffi::OsStr) -> Result<(), CallError> {
+    crate::win::reveal(path).map_err(|e| {
+        tracing::warn!(error = %e, "explorer reveal failed");
+        CallError::new("failed", "Windows couldn't open that.")
+    })
+}
+
+#[cfg(not(windows))]
+fn reveal_path(path: &std::ffi::OsStr) -> Result<(), CallError> {
+    open_path(path)
 }
 
 #[cfg(windows)]

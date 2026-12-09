@@ -47,7 +47,10 @@ $required = @(
     'mod\renderer.js',
     'browser\manifest.json',
     'browser\background.js',
-    'browser\content.js'
+    'browser\content.js',
+    'browser\popup.html',
+    'browser\popup.js',
+    'browser\icon-128.png'
 )
 foreach ($rel in $required) {
     $path = Join-Path $payload $rel

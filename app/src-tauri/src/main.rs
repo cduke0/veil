@@ -101,6 +101,7 @@ fn main() {
             commands::integrations_restart_discord,
             commands::integrations_browser,
             commands::integrations_browser_connect,
+            commands::integrations_browser_store,
             commands::open_test_sheet,
             commands::close_test_sheet,
             commands::send_test_notification,

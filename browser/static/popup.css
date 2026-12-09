@@ -1,0 +1,292 @@
+/* The toolbar popup, in the Veil app's colours (app/src/styles/index.css). */
+
+:root {
+  color-scheme: dark;
+  --bg: #111115;
+  --surface: rgb(255 255 255 / 0.04);
+  --line: rgb(255 255 255 / 0.075);
+  --fg: #ededf2;
+  --fg-2: #a8a9b8;
+  --fg-3: #8a8b99;
+  --accent: #9a90ff;
+  --accent-fill: #6c60f2;
+  --accent-fill-hover: #7a6ff5;
+  --focus: #a79eff;
+  --ok: #4fd69a;
+  --warn: #f5b84d;
+  --live-soft: rgb(132 120 255 / 0.16);
+  --live-glow: rgb(124 110 255 / 0.45);
+  --ok-soft: rgb(79 214 154 / 0.13);
+  --ok-glow: rgb(79 214 154 / 0.26);
+  --warn-soft: rgb(245 184 77 / 0.13);
+  --warn-glow: rgb(245 184 77 / 0.26);
+  --muted-soft: rgb(255 255 255 / 0.06);
+  --muted-glow: rgb(255 255 255 / 0.07);
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f6f6f9;
+    --surface: rgb(255 255 255 / 0.9);
+    --line: rgb(0 0 0 / 0.08);
+    --fg: #17171e;
+    --fg-2: #53566a;
+    --fg-3: #686b7e;
+    --accent: #5446e0;
+    --accent-fill: #5446e0;
+    --accent-fill-hover: #4a3dd0;
+    --focus: #5446e0;
+    --ok: #157a4c;
+    --warn: #9a5a00;
+    --live-soft: rgb(84 70 224 / 0.12);
+    --live-glow: rgb(84 70 224 / 0.3);
+    --ok-soft: rgb(21 122 76 / 0.1);
+    --ok-glow: rgb(21 122 76 / 0.2);
+    --warn-soft: rgb(154 90 0 / 0.1);
+    --warn-glow: rgb(154 90 0 / 0.2);
+    --muted-soft: rgb(0 0 0 / 0.05);
+    --muted-glow: rgb(0 0 0 / 0.04);
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  width: 300px;
+  padding: 14px;
+  font: 13px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-tone="live"] {
+  --tone: var(--accent);
+  --tone-soft: var(--live-soft);
+  --tone-glow: var(--live-glow);
+}
+[data-tone="ok"] {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+  --tone-glow: var(--ok-glow);
+}
+[data-tone="warn"] {
+  --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
+  --tone-glow: var(--warn-glow);
+}
+[data-tone="muted"] {
+  --tone: var(--fg-3);
+  --tone-soft: var(--muted-soft);
+  --tone-glow: var(--muted-glow);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mark {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.name {
+  font: 600 15px/1 var(--font-display);
+  letter-spacing: 0.01em;
+}
+
+.version {
+  margin-left: auto;
+  color: var(--fg-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  transition: border-color 0.2s ease;
+}
+
+/* A soft wash of the status colour in the corner. */
+.hero::before {
+  content: "";
+  position: absolute;
+  top: -70px;
+  right: -50px;
+  width: 170px;
+  height: 170px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--tone-glow), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: background 0.3s ease;
+}
+
+.orb {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--tone-soft);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone);
+  transition: background-color 0.2s ease;
+}
+
+.hero[data-tone="live"] .dot {
+  animation: pulse 1.8s ease-out infinite;
+}
+
+@keyframes pulse {
+  from {
+    box-shadow: 0 0 0 0 var(--tone-glow);
+  }
+  to {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+.words {
+  position: relative;
+  min-width: 0;
+}
+
+h1 {
+  font: 600 15px/1.3 var(--font-display);
+}
+
+.detail {
+  margin-top: 3px;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+.rows {
+  margin-top: 10px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+}
+
+.rows li + li {
+  border-top: 1px solid var(--line);
+}
+
+.label {
+  color: var(--fg-2);
+}
+
+.value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+
+.value::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.value[data-tone="none"] {
+  color: var(--fg-3);
+  font-weight: 400;
+}
+
+.value[data-tone="none"]::before {
+  display: none;
+}
+
+.action {
+  width: 100%;
+  height: 32px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent-fill);
+  color: #fff;
+  font: 600 13px/1 var(--font);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.action:hover {
+  background: var(--accent-fill-hover);
+}
+
+.action:active {
+  transform: scale(0.98);
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.action[hidden] {
+  display: none;
+}
+
+footer {
+  margin-top: 12px;
+  color: var(--fg-3);
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero[data-tone="live"] .dot {
+    animation: none;
+  }
+  .hero,
+  .hero::before,
+  .dot,
+  .action {
+    transition: none;
+  }
+}

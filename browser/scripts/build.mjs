@@ -2,8 +2,10 @@
 //   manifest.json  with Veil's version
 //   background.js  service worker (a classic script, so no "type": "module")
 //   content.js     content script, runs in every page's isolated world
+//   popup.*        the toolbar popup (static/ and src/popup)
+//   icon-*.png     the Veil mark (icons/, drawn by app/src-tauri/icons/source/build_icons.py)
 import { build } from "esbuild";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,6 +24,12 @@ if (!numeric) throw new Error(`package.json version ${pkg.version} isn't SemVer`
 manifest.version = numeric.slice(1).join(".");
 if (pkg.version !== manifest.version) manifest.version_name = pkg.version;
 writeFileSync(join(dist, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+// Flat next to the scripts: Setup copies the folder's files, not subfolders.
+for (const dir of ["icons", "static"]) {
+  for (const f of readdirSync(join(root, dir))) {
+    if (/\.(png|html|css)$/.test(f)) copyFileSync(join(root, dir, f), join(dist, f));
+  }
+}
 
 const common = {
   bundle: true,
@@ -44,6 +52,12 @@ await Promise.all([
     ...common,
     entryPoints: [join(root, "src/content/index.ts")],
     outfile: join(dist, "content.js"),
+    format: "iife",
+  }),
+  build({
+    ...common,
+    entryPoints: [join(root, "src/popup/index.ts")],
+    outfile: join(dist, "popup.js"),
     format: "iife",
   }),
 ]);

@@ -1,17 +1,31 @@
 // The service worker's state: Veil's active flag (from the host), browser
 // windows and their active tabs (from chrome.windows / chrome.tabs), and
 // what each tab's content script last reported. Out of that it sends one
-// `browser.page` per window on change and as a heartbeat. Memory only.
+// `browser.page` per window on change and as a heartbeat. It also keeps the
+// toolbar button and any open popup up to date. Memory only.
 
 import type { BackgroundChrome, ChromeWindow, Port, Tab } from "../shared/chrome";
 import { PORT_NAME, RECONNECT, isObject, type TabReport, type ToContent } from "../shared/messages";
 import { HOST_NAME, type BrowserBlock, type BrowserKind, type BrowserWindow } from "../shared/protocol";
+import {
+  POPUP_PORT,
+  actionTitle,
+  linkAfterDrop,
+  pageState,
+  type LinkState,
+  type PopupStatus,
+  type ToPopup,
+} from "../shared/popup";
 import { HostLink, type Timers } from "./hostLink";
 import { NO_TAB, WINDOW_TYPES, composePage, readReport, sameWindow, windowInfo } from "./page";
 
 /** At most one page per window per this many ms. */
 export const COALESCE_MS = 16;
 export const HEARTBEAT_MS = 1_000;
+
+const ICONS = { "16": "icon-16.png", "32": "icon-32.png" };
+/** Grey: Veil isn't reachable. */
+const DIM_ICONS = { "16": "icon-16-off.png", "32": "icon-32-off.png" };
 
 export interface BackgroundDeps extends Timers {
   chrome: BackgroundChrome;
@@ -27,6 +41,13 @@ interface WindowState {
   timer: unknown;
   lastSent: number;
   addedAt: number;
+}
+
+/** An open popup: the tab it shows (null until it says), and what it was last sent. */
+interface PopupWatch {
+  tabId: number | null;
+  url?: string;
+  last: string;
 }
 
 interface TabState {
@@ -48,6 +69,11 @@ export class Background {
   private seq = 0;
   private heartbeat: unknown = null;
   private attachGen = 0;
+  private link: LinkState = "starting";
+  /** Open popups and the tab each shows. */
+  private popups = new Map<Port, PopupWatch>();
+  private shownTitle = "";
+  private shownDim = false;
 
   constructor(private readonly deps: BackgroundDeps) {
     this.c = deps.chrome;
@@ -55,9 +81,14 @@ export class Background {
       setTimeout: deps.setTimeout,
       clearTimeout: deps.clearTimeout,
       connectNative: () => this.c.runtime.connectNative(HOST_NAME),
-      consumeLastError: () => void this.c.runtime.lastError,
+      consumeLastError: () => this.c.runtime.lastError?.message,
       onReady: () => this.attach(),
-      onActive: (on) => this.setActive(on),
+      onActive: (on) => {
+        this.setActive(on);
+        // Inactive could mean Veil quit: attaching again tells.
+        if (!on && this.host.connected) this.attach();
+      },
+      onDown: (reason) => this.setLink(linkAfterDrop(reason)),
     });
   }
 
@@ -76,6 +107,7 @@ export class Background {
     windows.onBoundsChanged.addListener((w) => this.onWindow(w));
     windows.onRemoved.addListener((id) => this.removeWindow(id));
     windows.onFocusChanged.addListener((id) => this.onFocus(id));
+    this.updateAction();
     this.host.start();
     void this.loadState();
   }
@@ -91,9 +123,41 @@ export class Background {
         extensionVersion: this.c.runtime.getManifest().version,
       })
       .then(
-        (r) => gen === this.attachGen && this.setActive(r.active === true),
-        () => gen === this.attachGen && this.setActive(false),
+        (r) => {
+          if (gen !== this.attachGen) return;
+          this.setLink("connected");
+          this.setActive(r.active === true);
+        },
+        () => {
+          if (gen !== this.attachGen) return;
+          // The host answered for Veil: it isn't running. (A closed host says why itself.)
+          if (this.host.connected) this.setLink("offline");
+          this.setActive(false);
+        },
       );
+  }
+
+  private setLink(link: LinkState): void {
+    if (this.link === link) return;
+    this.link = link;
+    this.updateAction();
+    this.refreshPopups();
+  }
+
+  /** The toolbar button's tooltip, and its icon grey while Veil can't be reached. */
+  private updateAction(): void {
+    const action = this.c.action;
+    if (!action) return;
+    const title = actionTitle(this.link, this.active);
+    if (title !== this.shownTitle) {
+      this.shownTitle = title;
+      action.setTitle({ title }).catch(() => undefined);
+    }
+    const dim = this.link === "offline" || this.link === "setup";
+    if (dim !== this.shownDim) {
+      this.shownDim = dim;
+      action.setIcon({ path: dim ? DIM_ICONS : ICONS }).catch(() => undefined);
+    }
   }
 
   private setActive(active: boolean): void {
@@ -109,6 +173,8 @@ export class Background {
       for (const w of this.windows.values()) this.cancelSend(w);
     }
     for (const id of this.tabs.keys()) this.pushWork(id);
+    this.updateAction();
+    this.refreshPopups();
   }
 
   private async beat(): Promise<void> {
@@ -119,6 +185,10 @@ export class Background {
   // --- content scripts --------------------------------------------------------
 
   private onPort(port: Port): void {
+    if (port.name === POPUP_PORT) {
+      this.onPopup(port);
+      return;
+    }
     if (port.name !== PORT_NAME) return;
     const sender = port.sender?.tab;
     if (sender?.id === undefined || (port.sender?.frameId ?? 0) !== 0) {
@@ -138,6 +208,7 @@ export class Background {
       t.port = undefined;
       t.report = null;
       this.markTabDirty(tabId);
+      this.refreshPopups();
     });
     this.pushWork(tabId, true);
     this.markTabDirty(tabId);
@@ -173,6 +244,58 @@ export class Background {
     if (!work) t.report = null;
     if (t.port && (force || t.work !== work)) post(t.port, { type: "state", work });
     t.work = work;
+    this.refreshPopups();
+  }
+
+  // --- popup ------------------------------------------------------------------
+
+  private onPopup(port: Port): void {
+    // Only the extension's own pages: a content script's port comes from a tab.
+    if (port.sender?.tab !== undefined || port.sender?.id !== this.c.runtime.id) {
+      port.disconnect();
+      return;
+    }
+    const watch: PopupWatch = { tabId: null, last: "" };
+    this.popups.set(port, watch);
+    port.onMessage.addListener((msg) => {
+      if (!isObject(msg) || msg.type !== "watch" || typeof msg.tabId !== "number") return;
+      watch.tabId = msg.tabId;
+      watch.url = typeof msg.url === "string" ? msg.url : undefined;
+      this.pushPopup(port);
+    });
+    port.onDisconnect.addListener(() => {
+      void this.c.runtime.lastError;
+      this.popups.delete(port);
+    });
+  }
+
+  private popupStatus(tabId: number, url: string | undefined): PopupStatus {
+    const t = this.tabs.get(tabId);
+    return {
+      link: this.link,
+      live: this.link === "connected" && this.active,
+      page: pageState(url ?? t?.url, t?.port !== undefined, t?.work === true),
+    };
+  }
+
+  private refreshPopups(): void {
+    for (const port of this.popups.keys()) this.pushPopup(port);
+  }
+
+  /** Send a popup its status when it changed. */
+  private pushPopup(port: Port): void {
+    const w = this.popups.get(port);
+    if (!w || w.tabId === null) return;
+    const status = this.popupStatus(w.tabId, w.url);
+    const key = JSON.stringify(status);
+    if (key === w.last) return;
+    w.last = key;
+    const msg: ToPopup = { type: "status", status };
+    try {
+      port.postMessage(msg);
+    } catch {
+      // Closed; its onDisconnect cleans up.
+    }
   }
 
   private async injectIntoOpenTabs(): Promise<void> {

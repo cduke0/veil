@@ -86,6 +86,9 @@ export const SETTINGS: readonly SettingEntry[] = [
   e("integrations", "Warn about QR logins", "qr code login scam"),
   e("integrations", "Other apps", "zoom teams meet obs slack share window"),
 
+  e("browsers", "Your browsers", "chrome edge brave opera gx vivaldi chromium extension add load unpacked web pages"),
+  e("browsers", "Browsers can reach Veil", "repair connect native host extension"),
+
   e("general", "Veil is on", "enable disable master switch"),
   e("general", "Start with Windows", "startup launch at login boot"),
   e("general", "Closing keeps Veil in the tray", "close tray minimize background"),

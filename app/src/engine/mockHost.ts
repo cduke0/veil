@@ -2,7 +2,7 @@
 // links, updates, source picker pictures). Pairs with MockEngine.
 
 import type { DiscordChannel, EngineState } from "@shared/protocol";
-import type { DiscordIntegration, HostApi, LaunchIntent, PageId, PickedFile, UpdateStatus } from "./types";
+import type { BrowserIntegration, BrowserStatus, DiscordIntegration, HostApi, LaunchIntent, PageId, PickedFile, UpdateStatus } from "./types";
 import { PAGE_IDS } from "./types";
 import { mockThumbnail } from "./mockThumbnails";
 
@@ -168,8 +168,16 @@ export function createMockHost(scenario: string | null, params: URLSearchParams,
   let savedFile: PickedFile | null = null;
   // Source picker refreshes so far: the made-up pictures change a little each time.
   let thumbnailTicks = 0;
-  // Installed, not connected yet: the Browsers card shows Connect.
-  const browser = { available: true, registered: false };
+  // Installed, not connected yet (the Browsers page shows Repair). Chrome has
+  // Veil; Edge doesn't, and gets it a few looks after its folder is shown.
+  const edge: BrowserStatus = { id: "edge", kind: "edge", name: "Edge", extension: "missing", extensionsPage: "edge://extensions", storeUrl: null };
+  const browser: BrowserIntegration = {
+    available: true,
+    registered: false,
+    browsers: [{ id: "chrome", kind: "chrome", name: "Chrome", extension: "on", extensionsPage: "chrome://extensions", storeUrl: null }, edge],
+    folder: "C:\Users\you\AppData\Local\Veil\app\browser",
+  };
+  let edgeAddedIn = -1;
 
   return {
     kind: "mock",
@@ -198,12 +206,17 @@ export function createMockHost(scenario: string | null, params: URLSearchParams,
       },
       browser: async () => {
         await delay(300);
-        return { ...browser };
+        if (edgeAddedIn > 0 && --edgeAddedIn === 0) edge.extension = "on";
+        return structuredClone(browser);
       },
       browserConnect: async () => {
         await delay(500);
         browser.registered = true;
-        return { ...browser };
+        return structuredClone(browser);
+      },
+      browserStore: async () => {
+        await delay(200);
+        throw { code: "not_found", message: "Veil isn't in this browser's store yet. Add it from its folder instead." };
       },
     },
     updates: updates.api,
@@ -219,6 +232,11 @@ export function createMockHost(scenario: string | null, params: URLSearchParams,
     openExternal: async (target) => {
       if (target === "github") {
         window.open(REPO_URL, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (target === "browser_extension_folder") {
+        // As if the folder were dragged into Edge: it shows up a few looks later.
+        if (edge.extension === "missing") edgeAddedIn = 3;
         return;
       }
       throw { code: "unsupported", message: "Folders open in the desktop app, not in the browser preview." };
