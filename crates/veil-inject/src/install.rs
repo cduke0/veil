@@ -796,6 +796,18 @@ fn finish(
                 "Couldn't set up the browser extension's connection: {e}"
             ));
         }
+        // Once Veil is in the browsers' stores, they offer to add it.
+        if browser::STORE_IDS.any() {
+            let found =
+                browser::find_browsers(&browser::Bases::of(target), &browser::STORE_IDS.all());
+            let asked = browser::offer_extension(host.registry, &found, &browser::STORE_IDS);
+            if !asked.is_empty() {
+                tracing::info!(
+                    browsers = asked.len(),
+                    "browsers asked to add the extension"
+                );
+            }
+        }
     }
 
     step(progress, 88, "Adding Veil to Apps & features");
@@ -995,6 +1007,7 @@ pub fn uninstall(
         warnings.push(format!("Couldn't remove Veil's notification entry: {e}"));
     }
     warnings.extend(browser::unregister_host(target, host.registry));
+    warnings.extend(browser::withdraw_offer(host.registry, &browser::STORE_IDS));
 
     step(progress, 55, "Removing the Start menu shortcut");
     if let Some(lnk) = target.shortcut_path() {

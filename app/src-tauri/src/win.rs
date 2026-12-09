@@ -137,15 +137,35 @@ pub fn delete_run_value() -> Result<(), u32> {
 
 /// Open a folder or URL with the user's default handler.
 pub fn shell_open(target: &OsStr) -> Result<(), String> {
+    shell_execute(target, None)
+}
+
+/// Start `program` (a path, or a name Windows' App Paths knows, like
+/// `chrome.exe`) with `args`.
+pub fn shell_run(program: &OsStr, args: &OsStr) -> Result<(), String> {
+    shell_execute(program, Some(args))
+}
+
+/// Show `path` selected in its folder in Explorer.
+pub fn reveal(path: &OsStr) -> Result<(), String> {
+    let mut args = std::ffi::OsString::from("/select,\"");
+    args.push(path);
+    args.push("\"");
+    shell_run(OsStr::new("explorer.exe"), &args)
+}
+
+fn shell_execute(file: &OsStr, args: Option<&OsStr>) -> Result<(), String> {
     let op = wide("open");
-    let file = wide(target);
-    // SAFETY: valid NUL-terminated strings.
+    let file = wide(file);
+    let args = args.map(wide);
+    let params = args.as_ref().map_or(PCWSTR::null(), |a| PCWSTR(a.as_ptr()));
+    // SAFETY: valid NUL-terminated strings that outlive the call.
     let rc = unsafe {
         ShellExecuteW(
             None,
             PCWSTR(op.as_ptr()),
             PCWSTR(file.as_ptr()),
-            PCWSTR::null(),
+            params,
             PCWSTR::null(),
             SW_SHOWNORMAL,
         )

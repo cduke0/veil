@@ -6,7 +6,16 @@
         {
           "title": "Browser extension connects",
           "body": "The Veil extension now connects to Veil. In 0.2.0 Veil turned it away, so web pages were still checked the slower way.",
-          "page": "integrations"
+          "page": "browsers"
+        },
+        {
+          "title": "A Browsers page",
+          "body": "See which of your browsers have Veil's extension, which are connected right now, and add it to the rest step by step. Setup has the same step.",
+          "page": "browsers"
+        },
+        {
+          "title": "Veil in your toolbar",
+          "body": "The extension shows Veil's logo now. Click it to see whether Veil is connected, whether you're live, and whether it's reading the page."
         }
       ]
     },

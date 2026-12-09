@@ -98,6 +98,7 @@ export function createTauriHost(): HostApi {
       restartDiscord: (channel: DiscordChannel) => command<void>("integrations_restart_discord", { channel }),
       browser: () => command<BrowserIntegration>("integrations_browser"),
       browserConnect: () => command<BrowserIntegration>("integrations_browser_connect"),
+      browserStore: (id: string) => command<void>("integrations_browser_store", { id }),
     },
     updates: {
       status: () => command<UpdateStatus>("update_status"),

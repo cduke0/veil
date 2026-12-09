@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { Gauge, Highlighter, History, House, Info, Keyboard, KeyRound, ListChecks, LockKeyhole, MessageSquare, Palette, Settings2, ShieldAlert, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Gauge, Globe, Highlighter, History, House, Info, Keyboard, KeyRound, ListChecks, LockKeyhole, MessageSquare, Palette, Settings2, ShieldAlert, ShieldCheck, type LucideIcon } from "lucide-react";
 import type { PageId } from "@/engine/types";
 
 export interface NavItem {
@@ -38,7 +38,13 @@ export const NAV: NavSection[] = [
       { id: "hotkeys", label: "Hotkeys", icon: Keyboard },
     ],
   },
-  { title: "Connect", items: [{ id: "integrations", label: "Discord & apps", icon: MessageSquare }] },
+  {
+    title: "Connect",
+    items: [
+      { id: "integrations", label: "Discord & apps", icon: MessageSquare },
+      { id: "browsers", label: "Browsers", icon: Globe },
+    ],
+  },
   {
     title: "Veil",
     items: [

@@ -72,7 +72,7 @@ The content script says `complete` only when every piece of text visible outside
 
 `veil-browser-host.exe` sits next to `veil-engine.exe`. The browser starts it when the extension connects and closes its stdin when the extension goes away; the host then exits.
 
-- Registered per user for every Chromium browser: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.veil.bridge`, `...\Microsoft\Edge\...`, `...\BraveSoftware\Brave-Browser\...`, `...\Chromium\...` (Opera and Vivaldi read Chrome's key), each pointing at `%LOCALAPPDATA%\Veil\browser\com.veil.bridge.json`, whose `allowed_origins` is only Veil's extension id (`chrome-extension://jgfbonmlcggkojkjolonafjchgmbhpae/`; the manifest's `key` keeps the id stable).
+- Registered per user for every Chromium browser: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.veil.bridge`, `...\Microsoft\Edge\...`, `...\BraveSoftware\Brave-Browser\...`, `...\Chromium\...` (Opera and Vivaldi read Chrome's key), each pointing at `%LOCALAPPDATA%\Veil\browser\com.veil.bridge.json`, whose `allowed_origins` is only Veil's extension ids: the unpacked one (`chrome-extension://jgfbonmlcggkojkjolonafjchgmbhpae/`; the manifest's `key` keeps it stable) and, once Veil is listed, each store's ([Store listings](#store-listings)).
 - Reads `engine.json` (`VEIL_HOME` for dev runs), connects, says `hello` as `browser`. Until the engine is there it answers `browserActive {active: false}` and tries again every 2 s.
 - Forwards extension → engine only objects whose `method` is `browser.attach`, `browser.scan`, `browser.page` or `browser.gone` (anything else is dropped), and fills in `browserPid` (the first browser process among its parents). One `browser.attach` per engine connection: later ones wait for, or get, its reply; other calls before it are refused with `not_ready`. Engine → extension: replies and `browserActive` only. Messages from the extension may be up to 8 MiB, lines to the engine up to 1 MiB (longer ones are dropped), and messages to the extension stay under Chrome's 1 MB limit.
 - Never logs or keeps message contents.
@@ -91,6 +91,32 @@ The content script says `complete` only when every piece of text visible outside
   - the windows above the browser window, listed at that moment (`Platform::windows_above`, `GW_HWNDPREV`, skipping hidden, cloaked and capture-excluded ones), are known, and none of the browser's own (its popups, autofill, menus) overlaps the page.
 - **The text area.** What is vouched and paced: the page area minus `media`, minus the status strip along its bottom (32 DIP at the window's DPI: the link preview and loading bubble the browser draws there), minus every window above it, minus windows sensing knows to be see-through, minus pending areas. No pacing either when a window the scene lists from the browser itself overlaps the page.
 
+## Installing
+
+The app's **Browsers** page, and the Browser step of the one-minute setup, list the Chromium browsers used on this PC with Veil's extension in each (`veil_inject::browser::find_browsers`):
+
+- **Which browsers.** One whose profiles folder exists: `%LOCALAPPDATA%\Google\Chrome\User Data`, `...\Microsoft\Edge\User Data`, `...\BraveSoftware\Brave-Browser\User Data`, `...\Vivaldi\User Data`, `...\Chromium\User Data`, and `%APPDATA%\Opera Software\Opera Stable` and `Opera GX Stable` (both Opera to the engine).
+- **Added, turned off or not added.** In each profile (`Default`, `Profile N`, and Opera's folder itself) Veil reads `Secure Preferences` and `Preferences`, and in them only `extensions.settings.<id>` for Veil's ids. A file that doesn't mention one isn't parsed. An entry with a `path` or `location` is added; `state: 0` or any `disable_reasons` means turned off. Nothing is written, logged or kept.
+- **Connected.** The engine's `browser.<kind>` health check while the extension is attached.
+
+Until Veil is in the stores, adding it is "Load unpacked": Chrome on Windows installs extensions other programs ask for only from its store, and branded Chrome ignores `--load-extension` since 137. The steps give the extensions page to type in the address bar (browsers don't open their own pages for other programs), where Developer mode is, and the folder: Show the folder selects it in Explorer to drag onto the page, and Copy its path is for Load unpacked's picker. While the steps are open the page looks again every 2.5 s, and also whenever Veil's window gets focus back; when the browser has the extension the steps close.
+
+Setup registers the host for every Chromium browser and ships the built extension in `%LOCALAPPDATA%\Veil\app\browser`; uninstall removes both. The Browsers page registers the host again (Repair) when it isn't.
+
+### Store listings
+
+When Veil is listed in the Chrome Web Store and Edge Add-ons, each store gives it its own id: put them in `veil_inject::browser::STORE_IDS`. The store package is the built extension without the manifest's `key`. Then:
+
+- the host's `allowed_origins` and the Browsers page's detection include the store ids;
+- **Add** on the Browsers page opens Veil's store page in that browser (`integrations_browser_store`, through the browser's App Paths name, else the default browser): one click on the store's own Add button;
+- Setup asks each browser that hasn't got Veil to add it from its store (`offer_extension`): `HKCU\Software\Google\Chrome\Extensions\<id>` (Edge: `...\Microsoft\Edge\Extensions`, Brave: `...\BraveSoftware\Brave-Browser\Extensions`) with the store's `update_url`. The browser asks its user to turn Veil on. Uninstall removes the keys (`withdraw_offer`), and the browser removes the extension with them.
+
+## Toolbar button
+
+Veil's icon in the browser toolbar opens a small popup (`static/popup.html`, `src/popup`): Veil's link (connecting, not set up, not running, connected), whether a stream is live, and the current tab (being read, ready, needs a reload, or can't be read: the browser's own pages and the stores). Reload this page is offered when a tab loaded before the extension. The service worker keeps the popup live over a `veil-popup` runtime port, which only the extension's own pages may open, and sends it only changes. While Veil can't be reached the toolbar icon is grey and its tooltip says why.
+
+The service worker learns "not set up" from the browser's reason when the host won't start (not found, or forbidden), and "not running" from the host refusing `browser.attach`. When the engine says inactive it attaches again, which tells a finished stream (attach answered) from Veil quitting (refused). None of this reaches Veil: it's the extension's own state.
+
 ## Known gaps
 
 - Firefox: not supported yet. Its page area has no child window of its own, so the engine can't place page coordinates on screen exactly.
@@ -98,4 +124,4 @@ The content script says `complete` only when every piece of text visible outside
 - Text the page draws without DOM text (canvas editors, text in images, CSS `content`) isn't seen by the extension; it reports those elements as `media`, which OCR reads.
 - Browser UI drawn over the page area inside the render widget itself, other than the status strip at the bottom, is read by the 2 s safety net only. UI in a window of its own (menus, popups, autofill) stops vouching and pacing while it overlaps the page.
 - A see-through overlay window over the whole screen (game and GPU overlays) is subtracted from the text area, so a page under it gets no vouching: OCR reads it as without the extension.
-- Installing the extension is a "Load unpacked" step until it is in the browsers' stores. Setup registers the host for every Chromium browser and ships the built extension in `%LOCALAPPDATA%\Veil\app\browser`; uninstall removes both. The app's Integrations page (Browsers) registers the host again (Connect), opens the extension folder, and shows each browser while it is connected (engine health check `browser.<id>`).
+- Adding the extension takes a few steps (Load unpacked) until Veil is in the browsers' stores; see [Installing](#installing). The store listings themselves are still to do.

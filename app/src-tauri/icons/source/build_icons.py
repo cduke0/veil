@@ -5,6 +5,7 @@ Writes, next to this file and around the repo:
   icons/32x32.png, 128x128.png, 128x128@2x.png, icon.png, icon.ico
   icons/tray/{idle,protecting,paused,panic}.png   (32 px; Windows scales for 16-24)
   app/public/veil.svg, docs/media/logo.svg
+  browser/icons/icon-*.png                      the browser extension's icons
 
 Run from anywhere: python app/src-tauri/icons/source/build_icons.py
 Needs Python 3.10+, numpy and Pillow. The output is checked in, so this only
@@ -34,6 +35,7 @@ PUPIL = (512, 512, 128)
 LOOSE = [(8, 3), (9, 3), (9, 4), (10, 4), (11, 2), (11, 5), (12, 3),
          (13, 7), (13, 8), (14, 4), (14, 5), (14, 8), (15, 6)]
 SHADED = [(9, 3), (10, 4), (11, 5), (13, 7), (14, 4), (14, 8)]   # slightly darker pixels
+OFF = "#8A8B99"   # the extension's toolbar icon while Veil isn't reachable (app --fg-3)
 
 # Glyphs that take the pupil's place.
 PAUSE_BARS = [(384, 384, 64, 256, 20), (576, 384, 64, 256, 20)]       # x, y, w, h, radius
@@ -209,6 +211,20 @@ def write(path, data):
     print(path.relative_to(REPO))
 
 
+def browser_icons():
+    """The extension's toolbar (16, 32), extensions page (48) and store (128)
+    icons, and grey toolbar ones for while Veil isn't reachable. Chrome wants
+    the 128 px one as 96 px of art in 16 px of clear space."""
+    out = REPO / "browser" / "icons"
+    for size in (16, 32, 48):
+        write(out / f"icon-{size}.png", png_bytes(render(size)))
+    for size in (16, 32):
+        write(out / f"icon-{size}-off.png", png_bytes(render(size, OFF)))
+    store = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+    store.alpha_composite(render(96), (16, 16))
+    write(out / "icon-128.png", png_bytes(store))
+
+
 def main():
     brand = svg_doc("brand")
     write(HERE / "veil.svg", brand)
@@ -221,6 +237,7 @@ def main():
     for name, size in [("32x32", 32), ("128x128", 128), ("128x128@2x", 256), ("icon", 512)]:
         write(ICONS / f"{name}.png", png_bytes(render(size)))
     write(ICONS / "icon.ico", ico([16, 20, 24, 32, 40, 48, 64, 256]))
+    browser_icons()
 
 
 if __name__ == "__main__":

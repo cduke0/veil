@@ -1,11 +1,14 @@
-//! The Integrations page's Browsers card: the Veil extension's native host
-//! (Setup registers it; Connect registers it again) and the folder holding
-//! the built extension, for the browser's "Load unpacked".
+//! The Browsers page: the Chromium browsers on this PC and Veil's extension
+//! in each, the extension's native host (Setup registers it; Repair registers
+//! it again), the folder holding the built extension for "Load unpacked", and
+//! Veil's store listings once it has them.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use veil_inject::browser::{self, EXTENSION_DIR, HOST_EXE};
+use veil_inject::browser::{
+    self, BROWSERS, Bases, EXTENSION_DIR, ExtensionState, Found, HOST_EXE, STORE_IDS,
+};
 use veil_inject::install::Target;
 use veil_inject::registry::Registry;
 
@@ -18,6 +21,38 @@ pub struct BrowserIntegration {
     pub available: bool,
     /// Chrome, Edge, Brave and Chromium can start the host.
     pub registered: bool,
+    /// The Chromium browsers used on this PC, with Veil's extension in each.
+    pub browsers: Vec<BrowserStatus>,
+    /// The built extension's folder, for "Load unpacked".
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserStatus {
+    pub id: &'static str,
+    /// The engine's name for it: connected while health has `browser.<kind>`.
+    pub kind: &'static str,
+    pub name: &'static str,
+    pub extension: ExtensionState,
+    /// For the address bar: browsers don't open it for other programs.
+    pub extensions_page: &'static str,
+    /// Veil's page in this browser's store, once it's listed there.
+    pub store_url: Option<String>,
+}
+
+impl From<&Found> for BrowserStatus {
+    fn from(f: &Found) -> Self {
+        let b = &f.browser;
+        Self {
+            id: b.id,
+            kind: b.kind,
+            name: b.name,
+            extension: f.extension,
+            extensions_page: b.extensions_page,
+            store_url: b.store.and_then(|s| s.listing_url(&STORE_IDS)),
+        }
+    }
 }
 
 struct Files {
@@ -63,9 +98,14 @@ fn missing() -> CallError {
 }
 
 pub fn status() -> BrowserIntegration {
+    let files = files();
+    // Read only: a sandboxed dev run sees the real browsers but changes nothing.
+    let found = browser::find_browsers(&Bases::system(), &STORE_IDS.all());
     BrowserIntegration {
-        available: files().is_some(),
+        available: files.is_some(),
         registered: browser::host_registered(&Target::system(), registry().as_ref()),
+        browsers: found.iter().map(BrowserStatus::from).collect(),
+        folder: files.map(|f| f.extension.to_string_lossy().into_owned()),
     }
 }
 
@@ -93,6 +133,27 @@ pub fn connect() -> Result<BrowserIntegration, CallError> {
 /// The built extension's folder, for "Load unpacked".
 pub fn extension_dir() -> Result<PathBuf, CallError> {
     files().map(|f| f.extension).ok_or_else(missing)
+}
+
+/// Veil's store page for the browser `id`, and the program to open it in.
+pub fn store_page(id: &str) -> Result<(String, Option<&'static str>), CallError> {
+    let b = BROWSERS
+        .iter()
+        .find(|b| b.id == id)
+        .ok_or_else(|| CallError::bad_request("Unknown browser."))?;
+    let url = b
+        .store
+        .and_then(|s| s.listing_url(&STORE_IDS))
+        .ok_or_else(|| {
+            CallError::new(
+                "not_found",
+                format!(
+                    "Veil isn't in {}'s store yet. Add it from its folder instead.",
+                    b.name
+                ),
+            )
+        })?;
+    Ok((url, b.exe))
 }
 
 #[cfg(test)]
@@ -125,14 +186,39 @@ mod tests {
 
     #[test]
     fn status_shape() {
+        let found = Found {
+            browser: BROWSERS[0],
+            extension: ExtensionState::Off,
+        };
         let v = serde_json::to_value(BrowserIntegration {
             available: true,
             registered: false,
+            browsers: vec![BrowserStatus::from(&found)],
+            folder: Some(r"C:\Veil\browser".into()),
         })
         .unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "available": true, "registered": false })
+            serde_json::json!({
+                "available": true,
+                "registered": false,
+                "browsers": [{
+                    "id": "chrome",
+                    "kind": "chrome",
+                    "name": "Chrome",
+                    "extension": "off",
+                    "extensionsPage": "chrome://extensions",
+                    "storeUrl": null,
+                }],
+                "folder": r"C:\Veil\browser",
+            })
         );
+    }
+
+    #[test]
+    fn store_pages_wait_for_a_listing() {
+        assert_eq!(store_page("chrome").unwrap_err().code, "not_found");
+        assert_eq!(store_page("opera").unwrap_err().code, "not_found");
+        assert_eq!(store_page("netscape").unwrap_err().code, "bad_request");
     }
 }

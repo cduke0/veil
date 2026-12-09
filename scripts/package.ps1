@@ -69,7 +69,7 @@ try {
         }
     }
     $browserDist = Join-Path $repo 'browser\dist'
-    foreach ($f in 'manifest.json', 'background.js', 'content.js') {
+    foreach ($f in 'manifest.json', 'background.js', 'content.js', 'popup.html', 'popup.js', 'icon-128.png') {
         if (-not (Test-Path (Join-Path $browserDist $f))) {
             throw "browser\dist\$f is missing; the extension build didn't produce it"
         }
@@ -122,7 +122,7 @@ try {
     Copy-Item (Join-Path $release 'veil-engine.exe') $payload
     Copy-Item (Join-Path $release 'veil-cli.exe') $payload
     Copy-Item (Join-Path $release 'veil-browser-host.exe') $payload
-    Get-ChildItem -File $browserDist | Where-Object { $_.Extension -in '.js', '.json' } |
+    Get-ChildItem -File $browserDist | Where-Object { $_.Extension -in '.js', '.json', '.png', '.html', '.css' } |
         Copy-Item -Destination (Join-Path $payload 'browser')
     Copy-Item (Join-Path $release 'VeilSetup.exe') $payload
     if ($haveApp) { Copy-Item $appExe $payload }

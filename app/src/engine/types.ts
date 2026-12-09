@@ -111,6 +111,7 @@ export type PageId =
   | "highlights"
   | "hotkeys"
   | "integrations"
+  | "browsers"
   | "privacy"
   | "general"
   | "security"
@@ -127,6 +128,7 @@ export const PAGE_IDS: readonly PageId[] = [
   "highlights",
   "hotkeys",
   "integrations",
+  "browsers",
   "privacy",
   "general",
   "security",
@@ -184,12 +186,31 @@ export interface DiscordIntegration {
   otherMods: OtherMod[];
 }
 
-/** The Veil browser extension's connection (Integrations, Browsers). */
+/** Veil's extension in one browser: in no profile, added but turned off, or added and on. */
+export type ExtensionState = "missing" | "off" | "on";
+
+/** A Chromium browser used on this PC (Browsers page). */
+export interface BrowserStatus {
+  id: string;
+  /** The engine's name for it: connected while health has `browser.<kind>`. */
+  kind: string;
+  name: string;
+  extension: ExtensionState;
+  /** For the address bar: browsers don't open it for other programs. */
+  extensionsPage: string;
+  /** Veil's page in this browser's store, once it's listed there. */
+  storeUrl: string | null;
+}
+
+/** The Veil browser extension on this PC (Browsers page). */
 export interface BrowserIntegration {
   /** This copy of Veil has the extension and its host. */
   available: boolean;
   /** Chrome, Edge, Brave and Chromium can reach Veil. */
   registered: boolean;
+  browsers: BrowserStatus[];
+  /** The built extension's folder, for "Load unpacked". */
+  folder: string | null;
 }
 
 export type ExternalTarget = "github" | "logs_folder" | "config_folder" | "browser_extension_folder";
@@ -250,6 +271,8 @@ export interface HostApi {
     browser(): Promise<BrowserIntegration>;
     /** Point every Chromium browser at Veil again. Rejects with `sandboxed` in a VEIL_HOME dev run. */
     browserConnect(): Promise<BrowserIntegration>;
+    /** Veil's store page for browser `id`, opened in that browser. Rejects with `not_found` until Veil is listed there. */
+    browserStore(id: string): Promise<void>;
   };
   /** Veil's own updates from GitHub Releases (docs/app.md#updates). */
   updates: {

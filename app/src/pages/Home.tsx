@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { StyleConfig } from "@shared/config";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronRight, Keyboard, ListChecks, MessageSquare, Palette, ShieldCheck } from "lucide-react";
+import { ChevronRight, Globe, Keyboard, ListChecks, MessageSquare, Palette, ShieldCheck } from "lucide-react";
 import { Hero } from "@/components/home/Hero";
 import { LiveControls } from "@/components/home/LiveControls";
 import { LiveStats } from "@/components/home/LiveStats";
@@ -14,8 +14,10 @@ import { Section } from "@/components/ui/layout";
 import type { PageId } from "@/engine/types";
 import { STRICTNESS_COPY, STYLE_COPY } from "@/lib/copy";
 import { hotkeyParts } from "@/lib/hotkeys";
+import { browsersSummary, connectedKinds } from "@/lib/browsers";
 import { itemVariants, listVariants } from "@/lib/motion";
 import { useNav } from "@/lib/nav";
+import { useBrowsers } from "@/lib/useBrowsers";
 import { useIntegrations } from "@/lib/useIntegrations";
 import { enabledCount } from "@/store/configEdit";
 import { healthProblems, isActive, isStandalone, plural } from "@/store/derive";
@@ -60,6 +62,14 @@ function DiscordSummary() {
   return <SummaryLink icon={<MessageSquare />} title="Discord" value={value} to="integrations" />;
 }
 
+function BrowsersSummary() {
+  const { load } = useBrowsers();
+  const health = useVeil((s) => s.health);
+  const value =
+    load.state === "ready" ? browsersSummary(load.info, connectedKinds(health)).title : load.state === "loading" ? "Checking…" : "Couldn't check";
+  return <SummaryLink icon={<Globe />} title="Browser extension" value={value} to="browsers" />;
+}
+
 /** What's set up, at a glance, when nothing is running. */
 function IdleSummary() {
   const config = useVeil((s) => s.config);
@@ -93,6 +103,7 @@ function IdleSummary() {
           to="hotkeys"
         />
         <DiscordSummary />
+        <BrowsersSummary />
       </motion.div>
     </Section>
   );

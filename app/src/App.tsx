@@ -16,6 +16,7 @@ import { NavContext, type Nav } from "@/lib/nav";
 import { revealSetting } from "@/lib/settingsSearch";
 import { spring } from "@/lib/motion";
 import { Appearance } from "@/pages/Appearance";
+import { Browsers } from "@/pages/Browsers";
 import { General } from "@/pages/General";
 import { Highlights } from "@/pages/Highlights";
 import { Home } from "@/pages/Home";
@@ -43,6 +44,7 @@ const PAGES: Record<PageId, ComponentType> = {
   highlights: Highlights,
   hotkeys: Hotkeys,
   integrations: Integrations,
+  browsers: Browsers,
   privacy: Privacy,
   general: General,
   security: Security,
