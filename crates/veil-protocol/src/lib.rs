@@ -293,6 +293,11 @@ pub enum Call {
     /// How much of the PC Veil is using (sampled at most once a second).
     #[serde(rename = "perf.get")]
     PerfGet(Empty),
+    /// Turn Veil off: end any session, write the off marker (`off.json`, so
+    /// nothing starts the engine again until the user turns Veil back on),
+    /// then exit. Only the app, the CLI and tests may call it.
+    #[serde(rename = "engine.shutdown")]
+    EngineShutdown(Empty),
     /// Is a PIN set, and is this connection unlocked?
     #[serde(rename = "lock.status")]
     LockStatus(Empty),
@@ -379,6 +384,7 @@ impl Call {
             Call::LifetimeGet(_) => "lifetime.get",
             Call::LifetimeReset(_) => "lifetime.reset",
             Call::PerfGet(_) => "perf.get",
+            Call::EngineShutdown(_) => "engine.shutdown",
         }
     }
 }
@@ -2392,6 +2398,10 @@ mod tests {
             (
                 r#"{"id":1,"method":"perf.get","params":{}}"#,
                 Call::PerfGet(Empty {}),
+            ),
+            (
+                r#"{"id":1,"method":"engine.shutdown","params":{}}"#,
+                Call::EngineShutdown(Empty {}),
             ),
         ] {
             let r: Request = serde_json::from_str(line).unwrap();

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findDisplayForSource, parseScreenSourceId, toPhysicalRect } from "../src/main/displays";
 import { createEngineLauncher, isPidAlive, SPAWN_MIN_INTERVAL_MS } from "../src/main/engineLauncher";
 import { channelFromExeName, detectMods, hwndFromBuffer, parseBuildInfo } from "../src/main/host";
-import { parseEngineInfo, parseInstallManifest } from "../src/main/paths";
+import { engineInfoPath, offMarkerPath, parseEngineInfo, parseInstallManifest } from "../src/main/paths";
 
 describe("host info", () => {
   it("turns a native window handle buffer into a decimal HWND", () => {
@@ -123,6 +123,7 @@ describe("engine launcher", () => {
     const l = createEngineLauncher({
       readInstall: () => install,
       exists: () => true,
+      isOff: () => false,
       spawnDetached: (exe) => {
         spawned.push(exe);
         return true;
@@ -136,10 +137,34 @@ describe("engine launcher", () => {
     expect(l.ensure()).toBe("spawned");
     expect(spawned).toEqual([install.enginePath, install.enginePath]);
 
-    const missing = createEngineLauncher({ readInstall: () => null, exists: () => true, spawnDetached: () => true, now: () => 0 });
+    const missing = createEngineLauncher({ readInstall: () => null, exists: () => true, isOff: () => false, spawnDetached: () => true, now: () => 0 });
     expect(missing.ensure()).toBe("missing");
-    const noExe = createEngineLauncher({ readInstall: () => install, exists: () => false, spawnDetached: () => true, now: () => 0 });
+    const noExe = createEngineLauncher({ readInstall: () => install, exists: () => false, isOff: () => false, spawnDetached: () => true, now: () => 0 });
     expect(noExe.ensure()).toBe("missing");
+  });
+
+  it("starts nothing while Veil is turned off, and starts it once it's back on", () => {
+    let off = true;
+    const spawned: string[] = [];
+    const l = createEngineLauncher({
+      readInstall: () => install,
+      exists: () => true,
+      isOff: () => off,
+      spawnDetached: (exe) => (spawned.push(exe), true),
+      now: () => 0,
+    });
+    expect(l.ensure()).toBe("off");
+    expect(l.ensure()).toBe("off");
+    expect(spawned).toEqual([]);
+    off = false;
+    expect(l.ensure()).toBe("spawned");
+    expect(spawned).toEqual([install.enginePath]);
+  });
+
+  it("looks for the off marker next to engine.json", () => {
+    const env = { LOCALAPPDATA: "C:\\Users\\x\\AppData\\Local" };
+    expect(offMarkerPath(env).replace(/off\.json$/, "")).toBe(engineInfoPath(env).replace(/engine\.json$/, ""));
+    expect(offMarkerPath(env)).toMatch(/Veil[\\/]off\.json$/);
   });
 
   it("probes pids without signalling", () => {

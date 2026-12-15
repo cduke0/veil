@@ -412,6 +412,9 @@ describe("settings entry", () => {
     expect(settingsStatus(true, true, false, true)).toBe("engine");
     expect(settingsStatus(false, true, true, true)).toBe("off");
     expect(settingsStatus(true, false, true, true)).toBe("off");
+    // Turned off in the Veil app: whatever the saved settings say.
+    expect(settingsStatus(true, true, false, false, true)).toBe("veil_off");
+    expect(settingsStatus(false, true, false, false, true)).toBe("veil_off");
   });
 });
 

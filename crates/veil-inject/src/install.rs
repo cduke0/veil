@@ -103,6 +103,10 @@ impl Target {
     pub fn engine_info_path(&self) -> PathBuf {
         self.local_dir.join("engine.json")
     }
+    /// There while the user has turned Veil off (`veil_protocol::paths::OffMarker`).
+    pub fn off_marker_path(&self) -> PathBuf {
+        self.local_dir.join("off.json")
+    }
     pub fn logs_dir(&self) -> PathBuf {
         self.local_dir.join("logs")
     }
@@ -651,6 +655,13 @@ pub fn install(
     // while they were being copied: close it, so the new version is the one
     // that runs.
     warnings.extend(stop_veil(target, host));
+    // Installing is asking for Veil: one the user had turned off is on again.
+    // (An update leaves it as it was.)
+    match remove_file_if_exists(&target.off_marker_path()) {
+        Ok(true) => tracing::info!("Veil was turned off; installing turns it back on"),
+        Ok(false) => {}
+        Err(e) => warnings.push(format!("Couldn't turn Veil back on: {e}")),
+    }
 
     let discord = |manifest: &InstallManifest, progress: &mut dyn FnMut(Progress)| {
         if !opts.discord {
@@ -1023,6 +1034,7 @@ pub fn uninstall(
         target.manifest_path(),
         target.integrations_path(),
         target.engine_info_path(),
+        target.off_marker_path(),
     ] {
         match remove_file_if_exists(&p) {
             Ok(true) => removed.push(p),

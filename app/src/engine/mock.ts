@@ -659,6 +659,9 @@ export class MockEngine {
         return clone(this.lifetime);
       case "perf.get":
         return this.perf();
+      case "engine.shutdown":
+        this.turnOff();
+        return {};
       case "lock.status":
         return this.lockInfo();
       case "lock.unlock":
@@ -1040,6 +1043,16 @@ export class MockEngine {
     return { sessionId, outputSourceId: MOCK_OUTPUT_SOURCE, outputHwnd: "4242" };
   }
 
+  /** Like the engine turning Veil off: any stream ends and Veil shows as off until it's turned on. */
+  private turnOff(): void {
+    if (this.status.state !== "idle" && this.status.state !== "stopping") this.finishReport();
+    this.stopTicker();
+    this.protectionOffUntil = null;
+    this.notSureQueue = [];
+    this.status = idleStatus();
+    this.setConnection({ state: "off", engineVersion: null, protocolVersion: null, message: "Veil is off." });
+  }
+
   private stopSession(): void {
     if (this.status.state === "idle") return;
     this.finishReport();
@@ -1361,6 +1374,8 @@ export class MockEngine {
       this.status = idleStatus();
       this.setConnection({ state: "engine_missing", engineVersion: null, protocolVersion: null, message: "Veil couldn't find its engine. Reinstall Veil to fix this." });
     },
+    /** Veil turned off (the app's Turn Veil off, or a browser preview of it). */
+    turnOff: () => this.turnOff(),
     reconnect: () => {
       this.setConnection({ state: "connecting", engineVersion: null, protocolVersion: null, message: null });
       setTimeout(() => this.setConnection({ state: "connected", engineVersion: "0.1.0-mock", protocolVersion: 1, message: null }), this.opts.connectDelayMs);

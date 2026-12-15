@@ -25,7 +25,11 @@ let host: HostApi;
 if (mock) {
   const engine = new MockEngine({ onboarded: scenario === "onboarded", storage: sessionStorage });
   transport = engine.transport();
-  host = createMockHost(scenario, params, { engineState: () => engine.status.state });
+  host = createMockHost(scenario, params, {
+    engineState: () => engine.status.state,
+    turnOff: () => engine.debug.turnOff(),
+    turnOn: () => engine.debug.reconnect(),
+  });
   document.documentElement.dataset.mock = "";
 } else {
   transport = createTauriTransport();

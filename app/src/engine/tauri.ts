@@ -116,6 +116,9 @@ export function createTauriHost(): HostApi {
       open: () => command<PickedFile | null>("settings_file_open"),
     },
     quit: () => void command("quit_app").catch(() => {}),
+    turnOff: () => command<void>("turn_off"),
+    turnOn: () => command<void>("turn_on"),
+    onTurnOffRequest: (cb) => subscribe<null>("turn-off-request", () => cb()),
     window: windowControls(),
   };
 }

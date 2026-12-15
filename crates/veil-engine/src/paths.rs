@@ -1,6 +1,6 @@
 //! Where the engine reads and writes. Defaults come from
 //! `veil_protocol::paths`; setting `VEIL_HOME` puts config.json, engine.json,
-//! install.json, vault.dat, lock.json, logs\, reports\ and lifetime.json in
+//! off.json, install.json, vault.dat, lock.json, logs\, reports\ and lifetime.json in
 //! that one folder instead (dev runs and tests never touch the real
 //! `%APPDATA%\Veil` / `%LOCALAPPDATA%\Veil`).
 
@@ -23,6 +23,8 @@ pub struct EnginePaths {
     pub config: PathBuf,
     /// `EngineInfo` (pipe + token) written while the engine runs.
     pub engine_info: PathBuf,
+    /// Present while the user has turned Veil off: the engine won't start.
+    pub off_marker: PathBuf,
     /// `InstallManifest` written by setup (where the mod bundle lives).
     pub install_manifest: PathBuf,
     /// Rolling engine logs.
@@ -53,6 +55,7 @@ impl EnginePaths {
         Self {
             config: p::config_path(),
             engine_info: p::engine_info_path(),
+            off_marker: p::off_marker_path(),
             install_manifest: p::install_manifest_path(),
             logs: p::logs_dir(),
             vault: p::vault_path(),
@@ -69,6 +72,7 @@ impl EnginePaths {
         Self {
             config: dir.join("config.json"),
             engine_info: dir.join("engine.json"),
+            off_marker: dir.join("off.json"),
             install_manifest: dir.join("install.json"),
             logs: dir.join("logs"),
             vault: dir.join("vault.dat"),
@@ -129,6 +133,7 @@ mod tests {
             p.engine_info,
             PathBuf::from("C:\\tmp\\veil-test\\engine.json")
         );
+        assert_eq!(p.off_marker, PathBuf::from("C:\\tmp\\veil-test\\off.json"));
         assert_eq!(p.logs, PathBuf::from("C:\\tmp\\veil-test\\logs"));
         assert_eq!(p.vault, PathBuf::from("C:\\tmp\\veil-test\\vault.dat"));
         assert_eq!(p.reports, PathBuf::from("C:\\tmp\\veil-test\\reports"));
@@ -153,6 +158,7 @@ mod tests {
         // The vault stays on this PC: %LOCALAPPDATA%, next to engine.json.
         assert_eq!(p.vault.parent(), p.engine_info.parent());
         assert!(p.vault.ends_with("vault.dat"));
+        assert_eq!(p.off_marker.parent(), p.engine_info.parent());
     }
 
     #[test]

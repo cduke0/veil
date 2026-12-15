@@ -34,6 +34,7 @@ function setup(over: Partial<InterceptorDeps> & { answer?: boolean } = {}) {
   const stops: FluxAction[] = [];
   const creates: FluxAction[] = [];
   const unresolved: FluxAction[] = [];
+  const unprotected: number[] = [];
   const deferred: (() => void)[] = [];
   let enabled = true;
   let output: string | null = OUT;
@@ -47,6 +48,7 @@ function setup(over: Partial<InterceptorDeps> & { answer?: boolean } = {}) {
     mediaEngineGuarded: () => guarded,
     onProtected: (i) => protectedCalls.push(i),
     onUnresolvedStart: (a) => unresolved.push(a),
+    onUnprotectedStart: () => unprotected.push(1),
     onStreamStop: (a) => stops.push(a),
     onStreamCreate: (a) => creates.push(a),
     ask: (p) => {
@@ -68,6 +70,7 @@ function setup(over: Partial<InterceptorDeps> & { answer?: boolean } = {}) {
     stops,
     creates,
     unresolved,
+    unprotected,
     flush: () => {
       while (deferred.length) deferred.shift()!();
     },
@@ -168,6 +171,10 @@ describe("Go Live interceptor", () => {
     t.d.dispatch(a);
     expect(t.d.delivered[0]).toMatchObject({ sourceId: "screen:0:0" });
     expect(t.asked).toHaveLength(0);
+    // Said once the dispatch is done, for a new Go Live only.
+    expect(t.unprotected).toHaveLength(0);
+    t.flush();
+    expect(t.unprotected).toHaveLength(1);
   });
 
   it("unavailable: blocks, asks, and Cancel keeps it blocked", async () => {

@@ -62,8 +62,11 @@ import type { Theme } from "@shared/config";
 
 export type Unsubscribe = () => void;
 
-/** Engine pipe connection, as reported by the backend (`engine-connection`). */
-export type ConnectionState = "connecting" | "connected" | "disconnected" | "engine_missing";
+/**
+ * Engine pipe connection, as reported by the backend (`engine-connection`). `off`: Veil is turned
+ * off, so its engine isn't started (docs/app.md#turning-veil-off).
+ */
+export type ConnectionState = "connecting" | "connected" | "disconnected" | "engine_missing" | "off";
 
 export interface ConnectionInfo {
   state: ConnectionState;
@@ -303,6 +306,15 @@ export interface HostApi {
     open(): Promise<PickedFile | null>;
   };
   quit(): void;
+  /**
+   * Turn Veil off completely: marks it off if the engine didn't (ask the engine first with
+   * `engine.shutdown`), then the app quits. Rejects with `busy` while the engine still runs.
+   */
+  turnOff(): Promise<void>;
+  /** Turn Veil back on while the app is open: the engine starts again. */
+  turnOn(): Promise<void>;
+  /** The tray's "Turn Veil off…": the app asks first. */
+  onTurnOffRequest(cb: () => void): Unsubscribe;
   /** Custom title bar controls; null in a browser. */
   window: WindowControls | null;
 }

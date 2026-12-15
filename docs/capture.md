@@ -73,8 +73,11 @@ ever dropped. `start_capture` waits for the compose thread's answer.
    cursor on, `IsBorderRequired = false` (best effort). The frame's content
    box is copied (GPU→GPU) into a free **ring slot** and the WGC frame is
    released immediately. The frame gets the next `FrameId` (monotonic for the
-   pipeline's lifetime, across source switches and restarts) and a capture
-   time converted from `SystemRelativeTime` to the engine clock.
+   process's lifetime, across source switches, restarts and pipelines: the
+   engine releases capture while idle and builds a new pipeline later, and a
+   late check of an old pipeline's frame must never land on a new frame of
+   the same number) and a capture time converted from `SystemRelativeTime`
+   to the engine clock.
    **Frame cap.** `performance.maxFps` (`PipelineOptions::frame_interval_us`,
    default 60) is given to Windows as the session's `MinUpdateInterval`, so
    the system compositor itself produces fewer frames and always the newest

@@ -21,6 +21,8 @@ pub struct AppPaths {
     pub logs: PathBuf,
     /// Downloaded updates (`pending.json`, `VeilSetup-<version>.exe`).
     pub updates: PathBuf,
+    /// There while Veil is turned off (`off.json`, see `crate::power`).
+    pub off_marker: PathBuf,
 }
 
 impl AppPaths {
@@ -40,6 +42,7 @@ impl AppPaths {
                 config_dir: dir.clone(),
                 logs: dir.join("logs"),
                 updates: dir.join("updates"),
+                off_marker: dir.join("off.json"),
             },
             None => {
                 use veil_protocol::paths as p;
@@ -49,6 +52,7 @@ impl AppPaths {
                     config_dir: p::roaming_dir(),
                     logs: p::logs_dir(),
                     updates: p::local_dir().join("updates"),
+                    off_marker: p::off_marker_path(),
                 }
             }
         }
@@ -70,6 +74,7 @@ mod tests {
         assert_eq!(p.config_dir, PathBuf::from(r"C:\tmp\veil-dev"));
         assert_eq!(p.logs, PathBuf::from(r"C:\tmp\veil-dev\logs"));
         assert_eq!(p.updates, PathBuf::from(r"C:\tmp\veil-dev\updates"));
+        assert_eq!(p.off_marker, PathBuf::from(r"C:\tmp\veil-dev\off.json"));
     }
 
     #[test]
@@ -78,5 +83,6 @@ mod tests {
         assert_eq!(p.engine_info, veil_protocol::paths::engine_info_path());
         assert_eq!(p.config_dir, veil_protocol::paths::roaming_dir());
         assert_eq!(p.updates, veil_protocol::paths::local_dir().join("updates"));
+        assert_eq!(p.off_marker, veil_protocol::paths::off_marker_path());
     }
 }

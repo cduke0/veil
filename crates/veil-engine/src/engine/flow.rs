@@ -41,10 +41,7 @@ impl Engine {
             let step = catch_unwind(AssertUnwindSafe(|| {
                 let (capturing, ready) = {
                     let inner = self.inner.lock();
-                    (
-                        inner.session.phase.capturing(),
-                        inner.sense.as_ref().is_some_and(|s| s.ready_for_frame()),
-                    )
+                    (inner.session.phase.capturing(), takes_frames(&inner))
                 };
                 let timeout = Duration::from_millis(if capturing { 5 } else { 100 });
                 let frames = if ready { &rx.analysis } else { &no_frames };
@@ -85,12 +82,7 @@ impl Engine {
                     self.on_pipeline_event(e);
                 }
                 loop {
-                    let ready = self
-                        .inner
-                        .lock()
-                        .sense
-                        .as_ref()
-                        .is_some_and(|s| s.ready_for_frame());
+                    let ready = takes_frames(&self.inner.lock());
                     if !ready {
                         break;
                     }
@@ -352,9 +344,7 @@ impl Engine {
                     return;
                 }
                 inner.session.scope = Some(rect);
-                if let Some(s) = &inner.sense {
-                    s.set_scope(Some(rect), inner.session.shared_window);
-                }
+                self.sync_sense_scope(&inner);
                 let frame = self.latest_frame(&inner);
                 inner.scene.touch(frame);
             }
@@ -589,7 +579,8 @@ impl Engine {
             whole_scope_pending: inner.watchdog.sense_stalled()
                 || inner.crash_failsafe
                 || inner.sense.is_none()
-                || !inner.scene.primed(),
+                || !inner.scene.primed()
+                || super::resuming(inner, now),
         };
         let evaluated = catch_unwind(AssertUnwindSafe(|| {
             scene::evaluate(&*inner.policy, &inner.scene, ctx)
@@ -783,6 +774,13 @@ impl Engine {
         if inner.session.phase.capturing() {
             // Protection off whose time is up comes back on here.
             self.protection_off_now(&mut inner, now);
+            // After protection was off, the whole scope stays unchecked
+            // until sensing read it again or the wait ran out: look again
+            // even on a screen where nothing changes.
+            if inner.resume_since.is_some() {
+                let frame = self.latest_frame(&inner);
+                inner.scene.touch(frame);
+            }
             // A spotlit window that stopped moving shows whole again.
             if spotlight_settled(&inner, now) {
                 self.evaluate_locked(&mut inner, true);
@@ -824,6 +822,8 @@ impl Engine {
                 self.log_perf(&inner);
             }
         }
+
+        self.release_unused_capture(&mut inner, now);
 
         if inner.activated || inner.session.phase.capturing() {
             let crashed = inner.sense.as_ref().is_some_and(|s| s.crashed());
@@ -884,6 +884,13 @@ impl Engine {
 
 /// "Not sure" prompts may show now: asking is on, while protecting or
 /// practising, not paused or in panic, and protection is on.
+/// Does the engine take analysis frames now? Only when sensing is ready
+/// for one, and never while protection is off: then capture's one-frame
+/// channel stays full and it stops reading pixels back.
+fn takes_frames(inner: &Inner) -> bool {
+    !super::sensing_paused(inner) && inner.sense.as_ref().is_some_and(|s| s.ready_for_frame())
+}
+
 fn not_sure_allowed(inner: &Inner) -> bool {
     inner.store.config().not_sure == NotSureMode::Ask
         && matches!(inner.session.phase, Phase::Live | Phase::Practice)

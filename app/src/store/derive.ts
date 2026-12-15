@@ -4,10 +4,12 @@
 import type { Config } from "@shared/config";
 import type { HealthReport, NotSurePrompt, Status } from "@shared/protocol";
 import type { ConnectionInfo } from "@/engine/types";
+import { TURN_OFF_COPY } from "@/lib/copy";
 import { formatRemaining } from "@/lib/live";
 
 export type HeroKind =
   | "connecting"
+  | "off"
   | "offline"
   | "idle"
   | "starting"
@@ -74,6 +76,10 @@ export function heroState(
       detail: "Connecting to the Veil engine…",
       short: "Starting",
     };
+  }
+  if (connection.state === "off") {
+    const C = TURN_OFF_COPY.off;
+    return { kind: "off", tone: "warn", title: C.title, detail: C.detail, short: C.short };
   }
   if (connection.state !== "connected") {
     return {

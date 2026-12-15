@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ShieldOff, Siren } from "lucide-react";
 import { NotSurePrompt } from "@/components/NotSurePrompt";
 import { PinPrompt } from "@/components/PinPrompt";
+import { TurnOffDialog } from "@/components/TurnOffDialog";
 import { UpdateDialogs } from "@/components/UpdateDialogs";
 import { Announcer } from "@/components/shell/Announcer";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -330,6 +331,7 @@ export function App({ version }: { version: string }) {
         <ProtectionOffFrame />
         {!showWelcome && <NotSurePrompt />}
         {!showWelcome && onboarded !== null && <UpdateDialogs version={version} />}
+        <TurnOffDialog />
         <PinPrompt />
         <Toasts raised={showWelcome} />
         <Announcer />

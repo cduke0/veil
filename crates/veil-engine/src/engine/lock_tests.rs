@@ -96,6 +96,8 @@ fn guarded_calls(h: &Harness) -> Vec<Call> {
         Call::PauseClearImage(e()),
         Call::VaultRemove(veil_protocol::VaultRemove { id: "x".into() }),
         Call::VaultClear(e()),
+        // Last: it turns Veil off.
+        Call::EngineShutdown(e()),
     ]
 }
 
@@ -202,9 +204,14 @@ fn every_guarded_method_is_refused_while_locked_and_allowed_once_unlocked() {
         }
     }
 
+    assert!(!h.engine.is_shutting_down(), "Veil stayed on");
+
     // Unlocked: every guarded method goes through (or fails for its own reasons).
     assert_eq!(unlock(&h, &app, PIN, false)["ok"], true);
     for call in guarded_calls(&h) {
+        if matches!(call, Call::EngineShutdown(_)) {
+            continue;
+        }
         let method = call.method();
         if let Err(err) = h.call_as(&app, call) {
             assert_ne!(err.code, ErrorCode::Locked, "{method}");
@@ -212,6 +219,11 @@ fn every_guarded_method_is_refused_while_locked_and_allowed_once_unlocked() {
     }
     assert_eq!(h.engine.current_config().strictness, Strictness::Relaxed);
     assert!(status_off_ms(&h).is_u64(), "protection is off");
+    assert_eq!(
+        h.call_as(&app, Call::EngineShutdown(e())).unwrap(),
+        serde_json::json!({})
+    );
+    assert!(h.engine.is_shutting_down(), "Veil turned off");
     // Every method is classified (see conn.rs); the lock methods check PINs themselves.
     assert!(
         METHODS

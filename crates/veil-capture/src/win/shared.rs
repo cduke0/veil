@@ -21,6 +21,10 @@ pub const WM_VEIL_QUIT: u32 = WM_APP + 2;
 pub const WM_VEIL_PICK_ESC: u32 = WM_APP + 3;
 pub const WM_VEIL_DISPLAY: u32 = WM_APP + 4;
 
+/// The next frame id, shared by every pipeline in the process (see
+/// [`Shared::next_frame_id`]).
+static NEXT_FRAME_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Handles of the windows the UI thread created (as integers).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UiWindows {
@@ -110,7 +114,6 @@ pub struct Shared {
     /// Newest frame whose change detection (and motion) is done. Live inputs
     /// are stamped with it, so the motion log always reaches their stamp.
     pub latest_frame: AtomicU64,
-    next_frame: AtomicU64,
     /// Recent motion, desktop pixels.
     pub motion: Mutex<MotionLog>,
     pub scope: Mutex<Option<Rect>>,
@@ -186,7 +189,6 @@ impl Shared {
             heartbeat_ms: AtomicU64::new(veil_core::clock::now_ms()),
             last_present_ms: AtomicU64::new(0),
             latest_frame: AtomicU64::new(0),
-            next_frame: AtomicU64::new(1),
             motion: Mutex::new(MotionLog::default()),
             scope: Mutex::new(None),
             stats: Mutex::new(PipelineStats::default()),
@@ -211,10 +213,13 @@ impl Shared {
         })
     }
 
-    /// Frame ids stay monotonic for the pipeline's lifetime, across capture
-    /// switches and compose-thread restarts.
+    /// Frame ids stay monotonic for the process's lifetime: across capture
+    /// switches, compose-thread restarts and pipelines. The engine releases
+    /// capture while idle and builds a new pipeline later; a late check of an
+    /// old pipeline's frame must never land on a new pipeline's frame of the
+    /// same number, and snapshot stamps must keep growing.
     pub fn next_frame_id(&self) -> FrameId {
-        self.next_frame.fetch_add(1, Ordering::SeqCst)
+        NEXT_FRAME_ID.fetch_add(1, Ordering::SeqCst)
     }
 
     pub fn is_shutdown(&self) -> bool {

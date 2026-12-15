@@ -16,6 +16,11 @@ describe("heroState", () => {
     expect(off.detail).toBe("Reinstall Veil.");
   });
 
+  it("says when Veil is turned off", () => {
+    const off = heroState({ ...connected, state: "off", message: "Veil is off." }, live(), null, defaultConfig());
+    expect(off).toMatchObject({ kind: "off", tone: "warn", title: "Veil is off", short: "Off" });
+  });
+
   it("ranks panic over failsafe over pause over live", () => {
     expect(heroState(connected, live({ panic: true, failsafe: true, paused: true }), null, defaultConfig()).kind).toBe("panic");
     expect(heroState(connected, live({ failsafe: true, paused: true }), null, null).kind).toBe("attention");

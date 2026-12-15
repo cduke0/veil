@@ -8,6 +8,7 @@ import {
   EngineClient,
   HELLO_TIMEOUT_MS,
   MISSING_POLL_MS,
+  OFF_POLL_MS,
   STARTUP_POLL_MS,
   type EngineClientDeps,
   type EnsureResult,
@@ -249,6 +250,39 @@ describe("EngineClient", () => {
     expect(clock.pending()).toEqual([MISSING_POLL_MS]);
     clock.advance(MISSING_POLL_MS);
     expect(ensureCalls).toHaveLength(2);
+  });
+
+  it("while Veil is turned off, starts nothing and waits for it to be turned on", () => {
+    const opts: { info: EngineInfo | null; ensure: EnsureResult } = { info: null, ensure: "off" };
+    const { client, clock, sockets, setInfo } = setup(opts);
+    client.start();
+    expect(client.state).toBe("off");
+    expect(clock.pending()).toEqual([OFF_POLL_MS]);
+    clock.advance(OFF_POLL_MS);
+    expect(client.state).toBe("off");
+    expect(sockets).toHaveLength(0);
+    // The user opened Veil: the app started the engine.
+    opts.ensure = "pending";
+    setInfo(INFO);
+    clock.advance(OFF_POLL_MS);
+    expect(client.state).toBe("connecting");
+    handshake(sockets[0]!);
+    expect(client.state).toBe("connected");
+  });
+
+  it("an engine that was turned off goes from connected to off", () => {
+    const opts: { ensure: EnsureResult } = { ensure: "spawned" };
+    const { client, clock, sockets, states, setInfo } = setup(opts);
+    client.start();
+    handshake(sockets[0]!);
+    // engine.shutdown: off.json first, then the pipe closes and engine.json goes.
+    opts.ensure = "off";
+    setInfo(null);
+    sockets[0]!.emit("close");
+    expect(client.state).toBe("disconnected");
+    clock.advance(BACKOFF_MAX_MS);
+    expect(client.state).toBe("off");
+    expect(states.slice(-3)).toEqual(["connected", "disconnected", "off"]);
   });
 
   it("notify is fire-and-forget and only sent when connected", () => {

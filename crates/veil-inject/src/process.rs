@@ -314,7 +314,7 @@ mod win {
 
 /// The real process table on Windows; nothing elsewhere.
 #[cfg(not(windows))]
-pub type SystemProcesses = NoProcesses;
+pub use self::NoProcesses as SystemProcesses;
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,5 @@
 import type { PageId } from "@/engine/types";
-import { HEADS_UP_COPY, HOTKEY_COPY, SAFE_START_COPY, UPDATE_COPY, WHATS_NEW_COPY } from "@/lib/copy";
+import { HEADS_UP_COPY, HOTKEY_COPY, SAFE_START_COPY, TURN_OFF_COPY, UPDATE_COPY, WHATS_NEW_COPY } from "@/lib/copy";
 import { HOTKEY_FIELDS } from "@/lib/hotkeys";
 
 /**
@@ -90,6 +90,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   e("browsers", "Browsers can reach Veil", "repair connect native host extension"),
 
   e("general", "Veil is on", "enable disable master switch"),
+  e("general", TURN_OFF_COPY.row.title, "shut down exit stop close engine process games anti-cheat performance"),
   e("general", "Start with Windows", "startup launch at login boot"),
   e("general", "Closing keeps Veil in the tray", "close tray minimize background"),
   e("general", "App theme", "dark light system", "Theme"),

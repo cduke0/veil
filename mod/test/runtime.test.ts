@@ -477,6 +477,25 @@ describe("renderer runtime", () => {
     expect(d.dispatcher.delivered).toHaveLength(0);
   });
 
+  it("with Veil turned off, Go Live goes ahead as Discord made it and says it isn't protected", async () => {
+    const d = fakeDiscord();
+    const { native, calls } = fakeNative("off");
+    const client = new VeilClient(native);
+    const asked: string[][] = [];
+    client.setUnprotectedPrompt(async (p) => (asked.push(p), false));
+    const notices: string[] = [];
+    client.notices.on((n) => notices.push(n.code));
+    const rt = new Runtime(client);
+    await rt.start(() => undefined);
+    d.dispatcher.dispatch({ type: "STREAM_START", streamType: "guild", guildId: "g", channelId: "c", sourceId: "screen:0:0" });
+    expect(d.dispatcher.delivered[0]).toMatchObject({ sourceId: "screen:0:0" });
+    expect(d.engine.calls).toEqual([{ id: "screen:0:0" }]);
+    await wait();
+    expect(asked).toHaveLength(0);
+    expect(notices).toEqual(["mod_veil_off"]);
+    expect(calls.some((c) => c.method === "session.start")).toBe(false);
+  });
+
   describe("safe-start check", () => {
     async function ready(opts: { prompt?: (flow: SafeStartFlow) => void; safeStart?: boolean } = {}) {
       const d = fakeDiscord();

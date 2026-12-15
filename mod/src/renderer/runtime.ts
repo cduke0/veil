@@ -55,6 +55,8 @@ const PREPARE_RETRY_MIN_MS = 2_000;
 const PREPARE_RETRY_MAX_MS = 30_000;
 /** How often a missing RelationshipStore is looked for again (it's optional). */
 const RELATIONSHIPS_RETRY_MS = 5_000;
+/** A Go Live while the user has Veil turned off (notice `mod_veil_off`). */
+export const VEIL_OFF_MESSAGE = "Veil is off, so this stream isn't protected. Open Veil to turn it back on.";
 
 /** True once `p` settles, false if `ms` passes first. */
 function settlesWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
@@ -221,6 +223,7 @@ export class Runtime {
       onStreamStop: (action) => this.session.onStreamStop(action),
       onStreamCreate: (action) => this.session.onStreamCreate(action),
       onUnprotectedApproved: () => log.warn("going live without protection (user's choice)"),
+      onUnprotectedStart: () => this.onUnprotectedStart(),
       ask: (problems) => this.client.askGoLiveUnprotected(problems),
       safeStart: (info) => this.safeStart(info.realSourceId),
       redispatch: (action) => this.redispatch(action),
@@ -629,9 +632,20 @@ export class Runtime {
 
   // -- protection state --------------------------------------------------------
 
+  /**
+   * Swap Go Live to Veil's window? Not when the user switched it off in the config, or turned Veil
+   * off in the app (no engine runs then, on purpose, so there's nothing to fail closed for).
+   */
   private protectionEnabled(): boolean {
     const c = this.client.config;
-    return c.enabled !== false && c.discord?.autoProtect !== false;
+    return c.enabled !== false && c.discord?.autoProtect !== false && this.client.connection !== "off";
+  }
+
+  /** A Go Live went ahead as Discord made it. While Veil is off, say so: it isn't protected. */
+  private onUnprotectedStart(): void {
+    if (this.client.connection !== "off") return;
+    log.warn("going live without protection (Veil is off)");
+    this.notice({ level: "warn", code: "mod_veil_off", message: VEIL_OFF_MESSAGE });
   }
 
   /** Synchronous self-test right before Go Live. */

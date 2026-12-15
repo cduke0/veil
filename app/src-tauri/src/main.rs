@@ -4,9 +4,9 @@
 //!
 //! The backend owns: the engine connection (spawning the engine if needed),
 //! the tray, single instance + `--page`/`--welcome`/`--tray`, close to tray,
-//! launch at login, capture exclusion of its own windows, the source picker's
-//! thumbnails, and the Discord integration commands (veil-inject). The React
-//! UI owns every screen.
+//! launch at login, turning Veil off and on, capture exclusion of its own
+//! windows, the source picker's thumbnails, and the Discord integration
+//! commands (veil-inject). The React UI owns every screen.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -24,6 +24,7 @@ mod logging;
 #[cfg(windows)]
 mod notify;
 mod paths;
+mod power;
 mod prefs;
 mod thumbnails;
 mod tray;
@@ -51,7 +52,8 @@ pub struct Shared {
     pub ready: AtomicBool,
     /// Mica was applied to the main window.
     pub mica: AtomicBool,
-    /// The app is quitting for an update: the window stays hidden.
+    /// The app is quitting (for an update, or Veil is turning off): the
+    /// window stays hidden.
     pub exiting: AtomicBool,
 }
 
@@ -71,6 +73,11 @@ fn main() {
         tray = launch.tray,
         "Veil starting"
     );
+    // Turned off: a start at login stays off; opening Veil turns it back on.
+    if !power::on_launch(&paths::AppPaths::from_env(), launch.wants_window()) {
+        tracing::info!("Veil is turned off; not starting");
+        return;
+    }
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -110,6 +117,8 @@ fn main() {
             commands::settings_file_open,
             commands::source_thumbnails,
             commands::quit_app,
+            commands::turn_off,
+            commands::turn_on,
             commands::update_status,
             commands::update_check,
             commands::update_restart,
@@ -134,7 +143,7 @@ fn setup(app: &AppHandle) {
     let launch = app.state::<Shared>().launch;
     let tray = launch.tray && !launch.wants_navigation();
     if app.state::<update::Updater>().startup(tray) {
-        quit_for_update(app);
+        quit_quietly(app);
         return;
     }
 
@@ -212,15 +221,17 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-/// The update's installer is running: quit, so it can replace the app. It
-/// opens Veil again when it's done.
-pub fn quit_for_update(app: &AppHandle) {
+/// Quit without showing the window again: the update's installer is running
+/// (it replaces the app and opens Veil again when it's done), or Veil is
+/// turning off.
+pub fn quit_quietly(app: &AppHandle) {
     app.state::<Shared>().exiting.store(true, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();
     }
     app.exit(0);
-    // Should the event loop not wind down, don't hold the installer up.
+    // Should the event loop not wind down, don't hold the installer up or
+    // leave Veil half running.
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(5));
         std::process::exit(0);

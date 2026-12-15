@@ -163,6 +163,8 @@ pub struct PipeState {
     pub reveals: Vec<Vec<veil_capture::RevealWatch>>,
     /// The protection-off deadline capture has (`set_uncovered_until`).
     pub uncovered_until: Option<u64>,
+    /// How often everything was asked to be read again (`recheck_all`).
+    pub rechecks: usize,
 }
 
 pub struct FakePipeline {
@@ -296,6 +298,9 @@ impl FramePipeline for FakePipeline {
     }
     fn read_again(&self, areas: Vec<Rect>) {
         self.state.lock().read_again.extend(areas);
+    }
+    fn recheck_all(&self) {
+        self.state.lock().rechecks += 1;
     }
     fn stats(&self) -> PipelineStats {
         *self.stats.lock()

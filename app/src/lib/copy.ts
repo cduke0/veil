@@ -227,6 +227,40 @@ export const UPDATE_COPY = {
   } satisfies Record<UpdateErrorKind, string>,
 };
 
+/**
+ * Turning Veil off completely (General, the tray, Home): nothing of Veil runs
+ * until the user opens it again (docs/app.md#turning-veil-off).
+ */
+export const TURN_OFF_COPY = {
+  row: {
+    title: "Turn Veil off",
+    description: "Closes Veil completely, engine included, so none of it runs while you play. It stays off until you open Veil again.",
+    button: "Turn off…",
+  },
+  dialog: {
+    title: "Turn Veil off?",
+    body: "Veil closes completely: its engine, protected window and tray icon. Nothing of Veil runs in the background, and it stays off, even after a restart, until you open Veil again.",
+    discord: "While Veil is off, Go Live in Discord shares your screen as it is, without protection.",
+    live: "You're streaming through Veil right now. Turning it off closes the protected window, so viewers stop seeing your screen.",
+    cancel: "Cancel",
+    confirm: "Turn off",
+  },
+  failed: "Couldn't turn Veil off",
+  quit: {
+    title: "Quit Veil",
+    description: "Closes the app and tray icon only. The engine keeps running, so Discord streams stay protected. To stop everything, turn Veil off.",
+    button: "Quit",
+  },
+  off: {
+    title: "Veil is off",
+    detail: "Nothing of Veil is running, so your streams aren't protected. Turn it on to protect them again.",
+    short: "Off",
+    settings: "Your settings live in Veil's engine, which doesn't run while Veil is off.",
+    button: "Turn Veil on",
+    failed: "Couldn't turn Veil on",
+  },
+};
+
 /** What's new: the changelog's highlights after an update (app/src/changelog.json). */
 export const WHATS_NEW_COPY = {
   title: (v: string) => `What's new in Veil ${v}`,

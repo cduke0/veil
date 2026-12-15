@@ -33,6 +33,7 @@ const ENGINE_MESSAGE: Record<ConnectionState, string> = {
   connecting: "Still connecting to the Veil engine.",
   disconnected: "The Veil engine isn't running.",
   engine_missing: "Veil isn't installed properly (the engine wasn't found).",
+  off: "Veil is turned off. Open Veil to turn it back on.",
 };
 
 function check(id: string, ok: boolean, critical: boolean, okMsg: string, failMsg: string): Check {

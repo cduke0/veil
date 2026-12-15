@@ -28,6 +28,10 @@ export type MockHost = HostApi & { debug: MockHostDebug };
 export interface MockHostOptions {
   /** The mock engine's session state: Restart now refuses unless it's idle, like the real backend. */
   engineState?: () => EngineState;
+  /** Turn Veil off: a browser can't quit, so the mock engine shows Veil as off instead. */
+  turnOff?: () => void;
+  /** Turn Veil back on: the mock engine connects again. */
+  turnOn?: () => void;
 }
 
 /**
@@ -259,6 +263,15 @@ export function createMockHost(scenario: string | null, params: URLSearchParams,
       },
     },
     quit: () => {},
+    turnOff: async () => {
+      await delay(150);
+      options.turnOff?.();
+    },
+    turnOn: async () => {
+      await delay(150);
+      options.turnOn?.();
+    },
+    onTurnOffRequest: () => () => {},
     // Inert controls so browser screenshots match the real title bar.
     window: {
       minimize: () => {},

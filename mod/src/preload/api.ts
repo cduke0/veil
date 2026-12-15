@@ -10,7 +10,7 @@ export interface IpcRendererLike {
   on(channel: string, listener: (event: unknown, ...args: unknown[]) => void): unknown;
 }
 
-const STATES: ReadonlySet<string> = new Set(["connecting", "connected", "disconnected", "engine_missing"]);
+const STATES: ReadonlySet<string> = new Set(["connecting", "connected", "disconnected", "engine_missing", "off"]);
 
 function isState(v: unknown): v is ConnectionState {
   return typeof v === "string" && STATES.has(v);
