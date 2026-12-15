@@ -282,16 +282,25 @@ struct Connection<R, W> {
 
 async fn run(inner: Arc<Inner>) {
     let paths = crate::paths::AppPaths::from_env();
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut backoff = BACKOFF_MIN;
     let mut last_spawn: Option<Instant> = None;
     let mut ever_connected = false;
+    let mut was_off = false;
     loop {
         if crate::power::is_off(&paths) {
             inner.set_conn(ConnectionInfo::new(ConnState::Off, Some("Veil is off.")));
             backoff = BACKOFF_MIN;
+            was_off = true;
             tokio::time::sleep(OFF_POLL).await;
             continue;
+        }
+        if was_off {
+            // Turned back on: the engine is starting, as at launch.
+            was_off = false;
+            started = Instant::now();
+            ever_connected = false;
+            last_spawn = None;
         }
         let waiting = if !ever_connected && started.elapsed() < CONNECTING_GRACE {
             ConnState::Connecting
