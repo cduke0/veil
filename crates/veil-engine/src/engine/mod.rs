@@ -12,13 +12,17 @@
 //! - [`lock_calls`]: the PIN lock and settings files.
 //! - [`flow`]: sensing/capture input, policy evaluation, watchdog, status.
 //! - [`safe_start`]: the safe-start check before going live.
+//! - [`power`]: turning Veil off (`engine.shutdown`).
 
 mod browser;
 mod calls;
 mod flow;
 mod lock_calls;
+mod power;
 mod reports;
 mod safe_start;
+
+pub use power::{EXIT_DELAY_MS, ExitHook, is_turned_off};
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -94,6 +98,7 @@ pub const CAPABILITIES: &[&str] = &[
     "perf",
     "pin_lock",
     "settings_file",
+    "shutdown",
 ];
 
 /// An IPC error: code + plain-English message (never screen content).
@@ -246,6 +251,16 @@ const SPOTLIGHT_SETTLE_MS: u64 = 300;
 /// Analysis frames remembered for stream reports (when each was captured).
 const ANALYSIS_LOG: usize = 64;
 
+/// The longest everything that changed stays covered after protection
+/// comes back on, waiting for sensing to read every window again. After
+/// this the strictness's own pending areas apply (they still cover what
+/// isn't verified).
+const RESUME_MAX_MS: u64 = 10_000;
+
+/// How long capture stays up with nothing to do before it is let go (see
+/// `Engine::release_unused_capture`).
+const UNUSED_CAPTURE_MS: u64 = 5_000;
+
 /// An analysis frame handed to sensing: when it was captured and why it was
 /// read (for the report's near misses).
 #[derive(Debug, Clone, Copy)]
@@ -358,6 +373,12 @@ struct Inner {
     last_pending: Vec<veil_core::Rect>,
     /// `PipelineStats::dropped_frames` when the stream or practice started.
     dropped_base: u64,
+    /// When protection came back on after being off: sensing was idle
+    /// meanwhile, so until it has a fresh window list and has read every
+    /// window again the whole scope counts as unchecked.
+    resume_since: Option<u64>,
+    /// Since when capture has had nothing to do (idle, no Discord mod).
+    capture_unused_since: Option<u64>,
     activated: bool,
 }
 
@@ -372,6 +393,8 @@ pub struct Engine {
     tx: Senders,
     rx: Mutex<Option<Receivers>>,
     hotkeys: Mutex<Option<Arc<dyn HotkeyControl>>>,
+    /// How `engine.shutdown` ends the process (a leaf lock).
+    exit_hook: Mutex<Option<ExitHook>>,
     shutting_down: AtomicBool,
     next_conn: AtomicU64,
     /// One pause picture change at a time (file and memory stay in step).
@@ -507,6 +530,8 @@ impl Engine {
             ocr_read: None,
             last_pending: Vec::new(),
             dropped_base: 0,
+            resume_since: None,
+            capture_unused_since: None,
             activated: false,
         };
         let reports = ReportStore::new(&opts.paths.reports, &opts.paths.lifetime);
@@ -529,6 +554,7 @@ impl Engine {
                 analysis: analysis_rx,
             })),
             hotkeys: Mutex::new(None),
+            exit_hook: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
             next_conn: AtomicU64::new(1),
             pause_io: Mutex::new(()),
@@ -851,7 +877,8 @@ impl Engine {
                     p.set_analysis_gate(s.analysis_gate());
                 }
                 if inner.session.phase.capturing() {
-                    s.set_scope(inner.session.scope, inner.session.shared_window);
+                    let (scope, shared_window) = sense_scope(inner);
+                    s.set_scope(scope, shared_window);
                 }
                 inner.sense = Some(s.clone());
                 Ok(s)
@@ -882,11 +909,15 @@ impl Engine {
 
     /// Hand the pipeline the areas whose moving pictures are read at a pace
     /// of their own, when they changed (`veil_core::games::paced_areas`).
-    /// None while nothing is captured, or while everything is covered until
-    /// checked anyway.
+    /// None while nothing is captured, while everything is covered until
+    /// checked anyway, or while protection is off (nothing is read then).
     fn sync_paced(&self, inner: &mut Inner) {
         let areas = match (&inner.session.scope, inner.session.phase.capturing()) {
-            (Some(scope), true) if !inner.watchdog.sense_stalled() && !inner.crash_failsafe => {
+            (Some(scope), true)
+                if !inner.watchdog.sense_stalled()
+                    && !inner.crash_failsafe
+                    && !sensing_paused(inner) =>
+            {
                 let mut areas = games::paced_areas(&games::PaceInput {
                     config: inner.store.config(),
                     scope: *scope,
@@ -969,9 +1000,65 @@ impl Engine {
         }
     }
 
-    /// Protection just came back on: cover everything again at once.
+    /// Let capture go when nothing has needed it for a while: no stream or
+    /// practice, and no Discord mod connected (it keeps the protected
+    /// window's id ready for its next Go Live). The output, preview and
+    /// overlay windows close and capture's GPU work and threads stop; the
+    /// next `session.prepare`, stream or practice builds it again.
+    fn release_unused_capture(&self, inner: &mut Inner, now: u64) {
+        let unused = inner.pipeline.is_some()
+            && inner.session.phase == Phase::Idle
+            && !inner
+                .clients
+                .values()
+                .any(|c| c.kind == Some(ClientKind::DiscordMod));
+        if !unused {
+            inner.capture_unused_since = None;
+            return;
+        }
+        let since = *inner.capture_unused_since.get_or_insert(now);
+        if now.saturating_sub(since) < UNUSED_CAPTURE_MS {
+            return;
+        }
+        inner.capture_unused_since = None;
+        // The component's own thread tears it down (see `components::Host`).
+        inner.pipeline = None;
+        inner.paced.clear();
+        inner.last_reveals.clear();
+        tracing::info!("capture released: nothing to protect");
+    }
+
+    /// Point sensing at what is protected (see [`sense_scope`]).
+    fn sync_sense_scope(&self, inner: &Inner) {
+        if let Some(s) = &inner.sense {
+            let (scope, shared_window) = sense_scope(inner);
+            s.set_scope(scope, shared_window);
+        }
+    }
+
+    /// Protection was just turned off: nothing is covered, so nothing needs
+    /// reading. Sensing idles (no OCR, no UI Automation scans) and the engine
+    /// takes no analysis frames, so capture stops reading pixels back; it
+    /// only keeps showing the screen and noting what changes.
+    fn protection_turned_off(&self, inner: &mut Inner) {
+        inner.resume_since = None;
+        self.sync_sense_scope(inner);
+    }
+
+    /// Protection just came back on: cover everything again at once. What
+    /// sensing knew is out of date, so everything that changed while it was
+    /// off stays covered until it's been read again (as at a stream's
+    /// start), and everything gets a second look.
     fn protection_back_on(&self, inner: &mut Inner) {
         let frame = self.latest_frame(inner);
+        if inner.session.phase.capturing() {
+            inner.scene.forget_sensing(frame);
+            inner.resume_since = Some(self.clock.now_ms());
+            self.sync_sense_scope(inner);
+            if let Some(p) = &inner.pipeline {
+                p.recheck_all();
+            }
+        }
         inner.scene.touch(frame);
         self.evaluate_locked(inner, true);
         self.publish_status(inner);
@@ -1372,6 +1459,39 @@ fn hotkey_checks(inner: &Inner) -> Vec<Check> {
     out
 }
 
+/// Protection is off in a capturing session: sensing idles and no analysis
+/// frames are taken.
+fn sensing_paused(inner: &Inner) -> bool {
+    inner.session.phase.capturing() && inner.session.protection_off_until.is_some()
+}
+
+/// What sensing should look at: the session's scope while capturing with
+/// protection on; nothing while protection is off.
+fn sense_scope(inner: &Inner) -> (Option<veil_core::Rect>, Option<WindowId>) {
+    if sensing_paused(inner) {
+        (None, None)
+    } else {
+        (inner.session.scope, inner.session.shared_window)
+    }
+}
+
+/// Is the whole scope still unchecked after protection came back on? Ends
+/// once sensing has a fresh window list in which every window is verified
+/// (read whole since the scope was set), or after [`RESUME_MAX_MS`].
+fn resuming(inner: &mut Inner, now: u64) -> bool {
+    let Some(since) = inner.resume_since else {
+        return false;
+    };
+    let read_again = inner.scene.primed() && inner.scene.windows().iter().all(|w| w.verified);
+    let timed_out = now.saturating_sub(since) >= RESUME_MAX_MS;
+    if read_again || timed_out {
+        inner.resume_since = None;
+        tracing::debug!(timed_out, "screen read again after protection was off");
+        return false;
+    }
+    true
+}
+
 fn failsafe_engaged(inner: &Inner) -> bool {
     inner.watchdog.sense_stalled()
         || inner.watchdog.pipeline_stalled()
@@ -1507,3 +1627,6 @@ mod report_tests;
 
 #[cfg(test)]
 mod lock_tests;
+
+#[cfg(test)]
+mod power_tests;

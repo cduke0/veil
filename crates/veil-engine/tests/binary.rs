@@ -136,3 +136,48 @@ fn background_engine_serves_is_single_instance_and_shuts_down_cleanly() {
     assert!(c.closed(Duration::from_secs(5)));
     assert!(paths.logs.is_dir(), "logs written in the sandbox");
 }
+
+#[test]
+fn turn_veil_off_exits_and_later_starts_exit_at_once() {
+    let dir = Dir(std::env::temp_dir()
+        .join("veil-engine-tests")
+        .join(format!("bin-{}", veil_engine::random_hex(6))));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let paths = EnginePaths::under(&dir.0);
+
+    let mut engine = Guard(spawn(&dir.0, &["--background"]));
+    let info = read_info(&paths.engine_info, Duration::from_secs(20)).expect("engine.json");
+    let c = PipeClient::connect(&info.pipe).expect("connect");
+    c.send_line(
+        &json!({"id": 1, "method": "hello", "params": {
+            "token": info.token, "client": "test", "clientVersion": "0", "protocolVersion": 1
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(response(&c, 1)["ok"], true);
+
+    // Turn Veil off: it answers, writes off.json and exits 0.
+    c.send_line(&json!({"id": 2, "method": "engine.shutdown", "params": {}}).to_string())
+        .unwrap();
+    assert_eq!(response(&c, 2)["ok"], true);
+    let status = wait_exit(&mut engine.0, Duration::from_secs(20)).expect("engine exited");
+    assert!(status.success());
+    assert!(paths.off_marker.exists(), "off.json written");
+    assert!(!paths.engine_info.exists(), "engine.json removed");
+
+    // While off, a start (normal or at login) exits at once without serving.
+    for args in [&[][..], &["--background"][..]] {
+        let mut again = spawn(&dir.0, args);
+        let status = wait_exit(&mut again, Duration::from_secs(20)).expect("exited at once");
+        assert!(status.success());
+        assert!(!paths.engine_info.exists(), "no engine.json while off");
+    }
+
+    // Turned back on (the app removes off.json): it starts again.
+    std::fs::remove_file(&paths.off_marker).unwrap();
+    let mut back = Guard(spawn(&dir.0, &["--background"]));
+    read_info(&paths.engine_info, Duration::from_secs(20)).expect("engine.json again");
+    Event::signal_named(&paths.shutdown_event_name()).expect("signal shutdown");
+    assert!(wait_exit(&mut back.0, Duration::from_secs(20)).is_some());
+}

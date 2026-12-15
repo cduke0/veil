@@ -332,6 +332,11 @@ export interface Params {
   "browser.page": BrowserPage;
   /** Browser extension only (notification): the window closed. */
   "browser.gone": { window: number };
+  /**
+   * Turn Veil off: end any session, write `off.json` (nothing starts the engine again until the user
+   * opens Veil), reply, then exit. App, CLI and tests only (`unsupported` for others); needs the PIN.
+   */
+  "engine.shutdown": Record<string, never>;
 }
 
 export interface Results {
@@ -393,6 +398,7 @@ export interface Results {
   "browser.scan": { hits: BrowserHit[] };
   "browser.page": Record<string, never>;
   "browser.gone": Record<string, never>;
+  "engine.shutdown": Record<string, never>;
 }
 
 // ---------------------------------------------------------------------------
@@ -567,6 +573,7 @@ export const GUARDED_METHODS: readonly Method[] = [
   "pause.clearImage",
   "vault.remove",
   "vault.clear",
+  "engine.shutdown",
 ];
 
 // ---------------------------------------------------------------------------

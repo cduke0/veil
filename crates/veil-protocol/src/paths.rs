@@ -12,6 +12,8 @@
 //!     mod\main.js preload.js renderer.js renderer.css
 //!   install.json         InstallManifest: where the engine and mod live (dev installs point into the repo)
 //!   engine.json          EngineInfo: pipe name + per-run token (written by the running engine)
+//!   off.json             OffMarker: present while the user has turned Veil off; nothing
+//!                        starts the engine until the user opens Veil again
 //!   integrations.json    which Discord builds the user turned the integration on for
 //!   vault.dat            the secrets vault, locked with Windows DPAPI (this account, this PC)
 //!   lock.json            the PIN lock: a slow salted hash of the PIN, never the PIN
@@ -56,6 +58,15 @@ pub fn engine_info_path() -> PathBuf {
     local_dir().join("engine.json")
 }
 
+/// Present while the user has turned Veil off (`engine.shutdown`). While it
+/// exists the engine exits at once when started, and the app (at login),
+/// the Discord mod and the installer's update never start it. Opening the
+/// Veil app, or installing, removes it. Its presence is what counts: an
+/// unreadable file still means off.
+pub fn off_marker_path() -> PathBuf {
+    local_dir().join("off.json")
+}
+
 pub fn install_manifest_path() -> PathBuf {
     local_dir().join("install.json")
 }
@@ -90,6 +101,15 @@ pub fn lifetime_path() -> PathBuf {
     local_dir().join("lifetime.json")
 }
 
+/// The content of `off.json`: when the user turned Veil off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OffMarker {
+    /// Unix milliseconds.
+    #[serde(default)]
+    pub since: u64,
+}
+
 /// Written by setup / `veil-cli install` / `veil-cli dev-inject`. The Discord mod's
 /// loader reads it to find the engine and its own bundle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,4 +125,29 @@ pub struct InstallManifest {
     pub mod_dir: PathBuf,
     /// True when pointing into a source checkout (`veil-cli dev-inject`).
     pub dev: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn off_marker_sits_next_to_engine_json() {
+        assert_eq!(off_marker_path().parent(), engine_info_path().parent());
+        assert!(off_marker_path().ends_with("off.json"));
+    }
+
+    #[test]
+    fn off_marker_round_trips_and_tolerates_an_empty_object() {
+        let m = OffMarker {
+            since: 1_765_000_000_000,
+        };
+        let json = serde_json::to_string(&m).unwrap();
+        assert_eq!(json, r#"{"since":1765000000000}"#);
+        assert_eq!(serde_json::from_str::<OffMarker>(&json).unwrap(), m);
+        assert_eq!(
+            serde_json::from_str::<OffMarker>("{}").unwrap(),
+            OffMarker::default()
+        );
+    }
 }

@@ -177,6 +177,7 @@ impl Engine {
                 self.browser_gone(ctx, p.window);
                 empty()
             }
+            Call::EngineShutdown(_) => self.engine_shutdown(ctx),
         }
     }
 
@@ -579,6 +580,7 @@ impl Engine {
             inner.session.panic = false;
             inner.session.paused = false;
             inner.session.protection_off_until = None;
+            inner.resume_since = None;
             inner.session.spotlight = None;
             inner.session.started_ms = now;
             inner.stats.reset();
@@ -624,7 +626,9 @@ impl Engine {
         let scope = pipeline.scope().or(scope_guess);
         inner.session.scope = scope;
         sense.set_own_windows(pipeline.own_windows());
-        sense.set_scope(scope, inner.session.shared_window);
+        // Switching while protection is off: sensing stays idle.
+        let (sense_scope, shared_window) = super::sense_scope(&inner);
+        sense.set_scope(sense_scope, shared_window);
         if !switching {
             inner.watchdog.arm(now);
         }
@@ -689,6 +693,7 @@ impl Engine {
         }
         inner.crash_failsafe = false;
         inner.pipeline_failsafe = false;
+        inner.resume_since = None;
         inner.picks.clear();
         inner.last_regions.clear();
         inner.last_pending.clear();
@@ -756,6 +761,7 @@ impl Engine {
             inner.session.panic = false;
             inner.session.paused = false;
             inner.session.protection_off_until = None;
+            inner.resume_since = None;
             inner.session.spotlight = None;
             inner.session.started_ms = now;
             inner.stats.reset();
@@ -789,7 +795,8 @@ impl Engine {
         let scope = pipeline.scope().or(scope_guess);
         inner.session.scope = scope;
         sense.set_own_windows(pipeline.own_windows());
-        sense.set_scope(scope, inner.session.shared_window);
+        let (sense_scope, shared_window) = super::sense_scope(&inner);
+        sense.set_scope(sense_scope, shared_window);
         if was_idle {
             inner.watchdog.arm(now);
         }
@@ -852,6 +859,7 @@ impl Engine {
         let now = self.clock.now_ms();
         inner.session.protection_off_until = Some(now.saturating_add(remaining_ms));
         tracing::warn!(minutes, "protection turned off");
+        self.protection_turned_off(&mut inner);
         self.evaluate_locked(&mut inner, true);
         self.publish_status(&mut inner);
         self.notice(

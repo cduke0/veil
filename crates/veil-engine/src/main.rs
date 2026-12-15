@@ -8,8 +8,9 @@
 //! ```
 //!
 //! One engine per user session (named mutex): a second launch exits cleanly
-//! with code 0, so `--background` after a normal start is a no-op. See
-//! docs/engine.md.
+//! with code 0, so `--background` after a normal start is a no-op. While the
+//! user has turned Veil off (`off.json`), any launch exits at once with
+//! code 0. See docs/engine.md.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -95,6 +96,14 @@ mod win {
         } else {
             RunMode::Normal
         };
+        // Turned off by the user: stay off until they open the Veil app.
+        if veil_engine::engine::is_turned_off(&paths) {
+            tracing::info!(
+                background = args.background,
+                "Veil is turned off; not starting"
+            );
+            return Ok(());
+        }
         let Some(_instance) = SingleInstance::acquire(&paths.instance_mutex_name())
             .context("single-instance check")?
         else {
@@ -127,6 +136,13 @@ mod win {
 
         let (shutdown_tx, shutdown_rx) = bounded::<()>(4);
         winutil::on_console_close(shutdown_tx.clone());
+        {
+            // `engine.shutdown` (Turn Veil off) ends the process this way.
+            let tx = shutdown_tx.clone();
+            engine.set_exit_hook(Arc::new(move || {
+                let _ = tx.try_send(());
+            }));
+        }
         let shutdown_event =
             Event::named(&paths.shutdown_event_name()).context("shutdown event")?;
         watch_event(shutdown_event, shutdown_tx.clone());

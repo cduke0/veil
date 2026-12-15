@@ -81,6 +81,7 @@ pub const METHODS: &[&str] = &[
     "browser.scan",
     "browser.page",
     "browser.gone",
+    "engine.shutdown",
 ];
 
 /// Pastes that can wait for the paste thread. More get `not_ready` at once
@@ -118,7 +119,9 @@ struct PasteJob {
 /// Removing or clearing vault values is guarded: it stops hiding them. The
 /// browser extension's calls are open too: only a browser connection may
 /// make them (`Engine::handle`), and it holds no PIN to unlock with; what
-/// it vouches for has its own guards (`engine/browser.rs`).
+/// it vouches for has its own guards (`engine/browser.rs`). Turning Veil
+/// off (`engine.shutdown`) is guarded: it ends protection until the user
+/// starts Veil again.
 pub const GUARDED: &[&str] = &[
     "config.set",
     "config.import",
@@ -129,6 +132,7 @@ pub const GUARDED: &[&str] = &[
     "pause.clearImage",
     "vault.remove",
     "vault.clear",
+    "engine.shutdown",
 ];
 
 /// Does this method need an unlocked connection while a PIN is set?
@@ -492,12 +496,13 @@ mod tests {
             Call::BrowserScan(veil_protocol::BrowserScan::default()),
             Call::BrowserPage(veil_protocol::BrowserPage::default()),
             Call::BrowserGone(veil_protocol::BrowserGone::default()),
+            Call::EngineShutdown(Empty {}),
         ];
         for c in calls {
             let v = serde_json::to_value(Request { id: None, call: c }).unwrap();
             assert!(METHODS.contains(&v["method"].as_str().unwrap()));
         }
-        assert_eq!(METHODS.len(), 55);
+        assert_eq!(METHODS.len(), 56);
     }
 
     /// Every method is either guarded or deliberately open: a new method
