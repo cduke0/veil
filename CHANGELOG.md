@@ -2,6 +2,13 @@
 
 Release Please writes this file from the Conventional Commit titles merged into `main`. What users see after an update is the plain-language What's new in [`app/src/changelog.json`](app/src/changelog.json) ([docs/releasing.md](docs/releasing.md)).
 
+## [0.4.0](https://github.com/cduke0/veil/compare/v0.3.0...v0.4.0) (2026-12-15)
+
+
+### Features
+
+* add a clean way to turn veil off and make protection off light ([#13](https://github.com/cduke0/veil/issues/13)) ([4e91441](https://github.com/cduke0/veil/commit/4e91441211f5745eeb0804e037386ee000186331))
+
 ## [0.3.0](https://github.com/cduke0/veil/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
