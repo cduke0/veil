@@ -14,6 +14,8 @@ use crate::browser::{self, BrowserIntegration};
 use crate::engine::{ConnectionInfo, Engine};
 use crate::error::CallError;
 use crate::integrations::{self, DiscordIntegration};
+use crate::paths::AppPaths;
+use crate::power;
 use crate::update::{UpdateStatus, Updater};
 
 const REPO_URL: &str = "https://github.com/cduke0/veil";
@@ -437,6 +439,44 @@ pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// Finish turning Veil off: the frontend has asked the engine first
+/// (`engine.shutdown`, which marks Veil off and ends it). With no engine
+/// connected there's nothing to ask, so the app marks Veil off itself. Then
+/// the app quits; it stays off until the user opens Veil again.
+#[tauri::command]
+pub fn turn_off(app: AppHandle, engine: State<'_, Engine>) -> Result<(), CallError> {
+    let paths = AppPaths::from_env();
+    if !power::is_off(&paths) {
+        if engine.is_connected() {
+            return Err(CallError::new(
+                "busy",
+                "Veil's engine is still running. Try turning Veil off again.",
+            ));
+        }
+        if let Err(e) = power::mark_off(&paths) {
+            tracing::warn!(kind = ?e.kind(), "couldn't save that Veil is off");
+            return Err(CallError::internal(
+                "Couldn't save that Veil is off, so it stays on.",
+            ));
+        }
+    }
+    tracing::info!("Veil is off");
+    crate::quit_quietly(&app);
+    Ok(())
+}
+
+/// Turn Veil back on while the app is open (opening Veil does this by itself).
+#[tauri::command]
+pub fn turn_on() -> Result<(), CallError> {
+    match power::turn_on(&AppPaths::from_env()) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            tracing::warn!(kind = ?e.kind(), "couldn't turn Veil back on");
+            Err(CallError::internal("Couldn't turn Veil back on."))
+        }
+    }
+}
+
 #[tauri::command]
 pub fn update_status(updater: State<'_, Updater>) -> UpdateStatus {
     updater.status()
@@ -459,7 +499,7 @@ pub async fn update_restart(app: AppHandle) -> Result<(), CallError> {
         handle.state::<Updater>().restart(state)
     })
     .await?;
-    crate::quit_for_update(&app);
+    crate::quit_quietly(&app);
     Ok(())
 }
 

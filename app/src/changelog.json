@@ -1,6 +1,21 @@
 {
   "releases": [
     {
+      "version": "unreleased",
+      "highlights": [
+        {
+          "title": "Turn Veil off completely",
+          "body": "Turn Veil off in General or from the tray icon and it closes completely, engine and protected window included, so none of it runs while you play. It stays off, even after a restart, until you open Veil again.",
+          "page": "general"
+        },
+        {
+          "title": "Protection off barely uses your PC",
+          "body": "While protection is off, Veil stops checking your screen, so games get your PC back. When it turns back on, anything that changed stays covered until Veil has looked at it again.",
+          "page": "home"
+        }
+      ]
+    },
+    {
       "version": "0.3.0",
       "highlights": [
         {

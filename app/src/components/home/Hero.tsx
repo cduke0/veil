@@ -1,19 +1,23 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { BellRing, FileText, FlaskConical, Play, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { BellRing, FileText, FlaskConical, Play, Power, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { TurnOnButton } from "@/components/TurnOffDialog";
 import { VeilMark, type Glyph } from "@/components/VeilMark";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
 import { RollingNumber } from "@/components/ui/number";
 import { sendTestNotification, startPractice } from "@/engine/practice";
 import { cn } from "@/lib/cn";
+import { TURN_OFF_COPY } from "@/lib/copy";
 import { spring } from "@/lib/motion";
+import { askTurnOff } from "@/lib/power";
 import { heroState, isActive, type HeroKind, type Tone } from "@/store/derive";
 import { useHost, useStore, useVeil } from "@/store/react";
 import { SourcePicker } from "./SourcePicker";
 
 const GLYPH: Record<HeroKind, Glyph> = {
   connecting: "eye",
+  off: "pause",
   offline: "alert",
   idle: "eye",
   starting: "eye",
@@ -142,13 +146,29 @@ export function Hero() {
       );
       break;
     case "connecting":
-    case "offline":
       actions = (
         <span className="inline-flex items-center gap-2 text-sm text-fg-2">
           <Spinner className="size-4" />
-          {hero.kind === "connecting" ? "Connecting" : "Retrying automatically"}
+          Connecting
         </span>
       );
+      break;
+    case "offline":
+      // An engine that keeps failing can be stopped for good from here too.
+      actions = (
+        <>
+          <span className="inline-flex items-center gap-2 text-sm text-fg-2">
+            <Spinner className="size-4" />
+            Retrying automatically
+          </span>
+          <Button size="lg" variant="ghost" icon={<Power />} onClick={askTurnOff}>
+            {TURN_OFF_COPY.row.title}
+          </Button>
+        </>
+      );
+      break;
+    case "off":
+      actions = <TurnOnButton size="lg" />;
       break;
   }
 

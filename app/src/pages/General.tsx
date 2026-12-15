@@ -1,4 +1,4 @@
-import { Download, Gift, LogIn, Monitor, Power, RefreshCw, Sparkles, Wand2, X } from "lucide-react";
+import { Download, Gift, LogIn, LogOut, Monitor, Power, PowerOff, RefreshCw, Sparkles, Wand2, X } from "lucide-react";
 import type { Theme } from "@shared/config";
 import { ConfigGate } from "@/components/ConfigGate";
 import { SaveIndicator } from "@/components/shell/SaveIndicator";
@@ -7,8 +7,9 @@ import { Card, PageBody, PageHeader, Section, SettingRow } from "@/components/ui
 import { SwitchRow } from "@/components/ui/rows";
 import { Segmented } from "@/components/ui/segmented";
 import { showWhatsNew } from "@/lib/changelog";
-import { THEME_COPY, UPDATE_COPY, WHATS_NEW_COPY } from "@/lib/copy";
+import { THEME_COPY, TURN_OFF_COPY, UPDATE_COPY, WHATS_NEW_COPY } from "@/lib/copy";
 import { useNav } from "@/lib/nav";
+import { askTurnOff } from "@/lib/power";
 import { checkBusy, updateLine, useUpdates } from "@/lib/updates";
 import { useHost } from "@/store/react";
 
@@ -89,6 +90,12 @@ export function General() {
                     checked={config.enabled}
                     onChange={(on) => update((c) => (c.enabled = on))}
                   />
+                  <SettingRow
+                    icon={<PowerOff />}
+                    title={TURN_OFF_COPY.row.title}
+                    description={TURN_OFF_COPY.row.description}
+                    control={<Button onClick={askTurnOff}>{TURN_OFF_COPY.row.button}</Button>}
+                  />
                   <SwitchRow
                     icon={<LogIn />}
                     title="Start with Windows"
@@ -150,12 +157,12 @@ export function General() {
                     control={<Button onClick={openWelcome}>Open setup</Button>}
                   />
                   <SettingRow
-                    icon={<Power />}
-                    title="Quit Veil"
-                    description="Stops the app and tray icon. The engine keeps any running stream protected."
+                    icon={<LogOut />}
+                    title={TURN_OFF_COPY.quit.title}
+                    description={TURN_OFF_COPY.quit.description}
                     control={
                       <Button variant="ghost" onClick={() => host.quit()}>
-                        Quit
+                        {TURN_OFF_COPY.quit.button}
                       </Button>
                     }
                   />

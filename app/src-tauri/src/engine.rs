@@ -1,6 +1,7 @@
 //! The app's connection to veil-engine: named pipe, NDJSON, `hello` with the
 //! per-run token from engine.json, then requests/responses and pushed events.
-//! Starts the engine if it isn't running and reconnects with backoff.
+//! Starts the engine if it isn't running and reconnects with backoff, except
+//! while Veil is turned off (`crate::power`).
 //!
 //! Privacy: params, results and events can contain the user's config (word
 //! lists) and source titles. Nothing here logs them: method names, error codes
@@ -30,6 +31,8 @@ const SPAWN_INTERVAL: Duration = Duration::from_secs(10);
 /// Show "connecting" (not "disconnected") for this long after startup.
 const CONNECTING_GRACE: Duration = Duration::from_secs(8);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+/// While Veil is off, look this often for it being turned back on.
+const OFF_POLL: Duration = Duration::from_secs(1);
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 const HELLO_ID: u64 = 0;
 
@@ -40,6 +43,8 @@ pub enum ConnState {
     Connected,
     Disconnected,
     EngineMissing,
+    /// Veil is turned off: the engine isn't started.
+    Off,
 }
 
 /// Sent to the frontend as the `engine-connection` event.
@@ -276,11 +281,18 @@ struct Connection<R, W> {
 }
 
 async fn run(inner: Arc<Inner>) {
+    let paths = crate::paths::AppPaths::from_env();
     let started = Instant::now();
     let mut backoff = BACKOFF_MIN;
     let mut last_spawn: Option<Instant> = None;
     let mut ever_connected = false;
     loop {
+        if crate::power::is_off(&paths) {
+            inner.set_conn(ConnectionInfo::new(ConnState::Off, Some("Veil is off.")));
+            backoff = BACKOFF_MIN;
+            tokio::time::sleep(OFF_POLL).await;
+            continue;
+        }
         let waiting = if !ever_connected && started.elapsed() < CONNECTING_GRACE {
             ConnState::Connecting
         } else {
@@ -292,10 +304,13 @@ async fn run(inner: Arc<Inner>) {
                 backoff = BACKOFF_MIN;
                 serve(&inner, conn).await;
                 inner.fail_pending();
-                inner.set_conn(ConnectionInfo::new(
-                    ConnState::Disconnected,
-                    Some("Lost connection to the Veil engine. Reconnecting…"),
-                ));
+                // Turned off: the loop says so next, without a reconnect.
+                if !crate::power::is_off(&paths) {
+                    inner.set_conn(ConnectionInfo::new(
+                        ConnState::Disconnected,
+                        Some("Lost connection to the Veil engine. Reconnecting…"),
+                    ));
+                }
             }
             Err(ConnectError::NotRunning) => match crate::engine_path::find_engine() {
                 None => inner.set_conn(ConnectionInfo::new(
@@ -555,6 +570,11 @@ mod tests {
             .enable_all()
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn off_is_its_own_state() {
+        assert_eq!(serde_json::to_value(ConnState::Off).unwrap(), json!("off"));
     }
 
     #[test]

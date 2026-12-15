@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
-import { PlugZap } from "lucide-react";
+import { PlugZap, Power } from "lucide-react";
 import type { Config } from "@shared/config";
+import { TurnOnButton } from "@/components/TurnOffDialog";
 import { EmptyState, Skeleton } from "@/components/ui/feedback";
+import { TURN_OFF_COPY } from "@/lib/copy";
 import { useStore, useVeil } from "@/store/react";
 
 export type UpdateConfig = (mutate: (draft: Config) => void) => void;
@@ -20,6 +22,13 @@ export function ConfigGate({ children }: { children: (config: Config, update: Up
         <Skeleton className="h-40 rounded-xl" />
         <Skeleton className="h-28 rounded-xl" />
       </div>
+    );
+  }
+  if (connection.state === "off") {
+    return (
+      <EmptyState icon={<Power />} title={TURN_OFF_COPY.off.title} action={<TurnOnButton />}>
+        {TURN_OFF_COPY.off.settings}
+      </EmptyState>
     );
   }
   return (

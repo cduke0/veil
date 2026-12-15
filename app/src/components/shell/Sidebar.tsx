@@ -56,7 +56,9 @@ function EngineFooter() {
       ? `Engine ${connection.engineVersion ?? ""}`.trim()
       : connection.state === "connecting"
         ? "Connecting…"
-        : "Engine offline";
+        : connection.state === "off"
+          ? "Veil is off"
+          : "Engine offline";
   const dot = connection.state === "connected" ? "bg-ok" : connection.state === "connecting" ? "bg-fg-3" : "bg-warn";
   return (
     <div className="flex items-center gap-2 px-5 pb-4 text-xs text-fg-3" role="status">

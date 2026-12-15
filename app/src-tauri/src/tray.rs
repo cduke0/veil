@@ -1,6 +1,6 @@
 //! The tray icon: status-aware icon and tooltip, plus a small menu (Open Veil,
-//! start/stop, panic, pause, protection off/on, quit). The view is a pure function of engine
-//! status so it can be tested without a tray.
+//! start/stop, panic, pause, protection off/on, turn Veil off, quit). The view
+//! is a pure function of engine status so it can be tested without a tray.
 
 use std::sync::Mutex;
 
@@ -266,6 +266,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         false,
         None::<&str>,
     )?;
+    let turn_off = MenuItem::with_id(app, "turn_off", "Turn Veil off…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Veil", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -277,6 +278,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             &pause,
             &protection,
             &PredefinedMenuItem::separator(app)?,
+            &turn_off,
             &quit,
         ],
     )?;
@@ -355,6 +357,11 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "open" => crate::show_main(app),
         "quit" => app.exit(0),
+        // The app asks first (and for the PIN when Veil is locked).
+        "turn_off" => {
+            crate::show_main(app);
+            let _ = app.emit("turn-off-request", ());
+        }
         "protect" => {
             let Some(view) = current_view(app) else {
                 return;
