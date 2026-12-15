@@ -34,7 +34,11 @@ export const IPC = {
   openApp: "veil:open-app",
 } as const;
 
-export type ConnectionState = "connecting" | "connected" | "disconnected" | "engine_missing";
+/**
+ * `off`: the user turned Veil off in the Veil app (`off.json`), so the engine isn't running and
+ * isn't started; Go Live is left as Discord made it.
+ */
+export type ConnectionState = "connecting" | "connected" | "disconnected" | "engine_missing" | "off";
 
 /** Reply envelope of IPC.call (main -> preload). */
 export type CallReply =

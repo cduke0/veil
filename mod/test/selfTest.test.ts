@@ -44,6 +44,7 @@ describe("self-test", () => {
       "Veil's protected window isn't ready yet.",
     ]);
     expect(criticalProblems(buildSelfTest({ ...healthy(), engine: "engine_missing" }))[0]).toMatch(/installed/);
+    expect(criticalProblems(buildSelfTest({ ...healthy(), engine: "off" }))[0]).toMatch(/turned off/);
   });
 
   it("a stream sound miss is only a warning", () => {

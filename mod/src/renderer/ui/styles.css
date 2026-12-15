@@ -441,7 +441,8 @@ html.theme-light .veil-root,
   --veil-tone: var(--veil-danger);
 }
 
-.veil-status-card[data-status="off"] {
+.veil-status-card[data-status="off"],
+.veil-status-card[data-status="veil_off"] {
   --veil-tone: var(--veil-muted);
 }
 

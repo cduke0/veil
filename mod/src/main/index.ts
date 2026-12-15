@@ -22,7 +22,7 @@ import { channelFromExeName, detectMods, hwndFromBuffer, parseBuildInfo, type Bu
 import { registerIpc, type WebContentsLike } from "./ipc";
 import { log } from "./log";
 import { createVeilBrowserWindow, replaceElectronExport, type WindowCtor, type WindowRecord } from "./patch";
-import { readEngineInfo, readInstallManifest } from "./paths";
+import { offMarkerPath, readEngineInfo, readInstallManifest } from "./paths";
 
 const LOADED = Symbol.for("veil.main.loaded");
 
@@ -98,6 +98,7 @@ function boot(): void {
   const launcher = createEngineLauncher({
     readInstall: readInstallManifest,
     exists: existsSync,
+    isOff: () => existsSync(offMarkerPath()),
     spawnDetached: (exe, args) => spawnDetached(exe, args, true),
     now: Date.now,
   });

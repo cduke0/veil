@@ -4,7 +4,8 @@
 // swaps the capture source id for Veil's protected output window, so Discord
 // only ever captures, previews and clips protected frames.
 //
-//   disabled (config.enabled off, or discord.autoProtect off)  -> untouched
+//   disabled (config.enabled off, or discord.autoProtect off,  -> untouched
+//   or the user turned Veil off in the app)
 //   protection available                                       -> rewrite, then start a session
 //   protection available, safe-start check on (new Go Live)    -> hold the action, check the screen
 //                                                                (maybe ask); then re-dispatch the
@@ -32,8 +33,10 @@ export interface GoLiveInfo {
 }
 
 export interface InterceptorDeps {
-  /** config.enabled && config.discord.autoProtect */
+  /** config.enabled && config.discord.autoProtect, and Veil isn't turned off */
   protectionEnabled(): boolean;
+  /** A new Go Live went ahead untouched because protection is disabled (after the dispatch). */
+  onUnprotectedStart?(): void;
   /** Cached id from session.prepare; null when not known. */
   outputSourceId(): string | null;
   /** Synchronous pre-Go-Live self-test: [] when protection is available. */
@@ -139,7 +142,10 @@ export class GoLiveInterceptor {
       this.picked(null);
     }
 
-    if (!this.deps.protectionEnabled()) return false;
+    if (!this.deps.protectionEnabled()) {
+      if (cls === "start") this.later(() => this.deps.onUnprotectedStart?.());
+      return false;
+    }
     if (this.approvedUnprotected) return false;
 
     const output = this.deps.outputSourceId();

@@ -25,7 +25,8 @@ export interface PipeSocket {
   on(event: "close", cb: () => void): unknown;
 }
 
-export type EnsureResult = "spawned" | "pending" | "missing";
+/** `off`: the user turned Veil off, so the engine wasn't started. */
+export type EnsureResult = "spawned" | "pending" | "missing" | "off";
 
 export interface EngineClientDeps {
   connect(pipe: string): PipeSocket;
@@ -57,6 +58,8 @@ export const BACKOFF_MAX_MS = 10_000;
 export const STARTUP_POLL_MS = 400;
 /** No engine installed: check again now and then (the user may install it). */
 export const MISSING_POLL_MS = 15_000;
+/** Veil is turned off: look now and then for it being turned on (the app starts the engine). */
+export const OFF_POLL_MS = 2_000;
 export const HELLO_TIMEOUT_MS = 5_000;
 export const CALL_TIMEOUT_MS = 15_000;
 
@@ -159,6 +162,10 @@ export class EngineClient {
       if (r === "missing") {
         this.setState("engine_missing");
         this.scheduleRetry(MISSING_POLL_MS);
+      } else if (r === "off") {
+        this.attempt = 0;
+        this.setState("off");
+        this.scheduleRetry(OFF_POLL_MS);
       } else {
         this.setState("connecting");
         this.scheduleRetry(STARTUP_POLL_MS);

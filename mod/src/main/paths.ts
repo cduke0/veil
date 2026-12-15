@@ -1,6 +1,7 @@
 // On-disk locations, mirroring crates/veil-protocol/src/paths.rs:
 //   %LOCALAPPDATA%\Veil\install.json  InstallManifest (where the engine, app and mod live)
 //   %LOCALAPPDATA%\Veil\engine.json   EngineInfo (pipe + per-run token, written by the engine)
+//   %LOCALAPPDATA%\Veil\off.json      there while the user has turned Veil off (OffMarker)
 
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +18,11 @@ export function installManifestPath(env?: NodeJS.ProcessEnv): string {
 
 export function engineInfoPath(env?: NodeJS.ProcessEnv): string {
   return join(localDir(env), "engine.json");
+}
+
+/** While this file exists Veil is turned off: nothing starts the engine (docs/engine.md#turning-veil-off). */
+export function offMarkerPath(env?: NodeJS.ProcessEnv): string {
+  return join(localDir(env), "off.json");
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {

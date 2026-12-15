@@ -13,9 +13,17 @@ import { OpenIcon, VeilAlertIcon, VeilIcon } from "./icons";
 
 const ITEM_ATTR = "data-veil-settings-item";
 
-export type SettingsStatus = "protected" | "attention" | "off" | "engine";
+export type SettingsStatus = "protected" | "attention" | "off" | "engine" | "veil_off";
 
-export function settingsStatus(enabled: boolean, autoProtect: boolean, connected: boolean, available: boolean): SettingsStatus {
+export function settingsStatus(
+  enabled: boolean,
+  autoProtect: boolean,
+  connected: boolean,
+  available: boolean,
+  veilOff = false,
+): SettingsStatus {
+  // Turned off in the app: the saved settings are from before, and don't apply.
+  if (veilOff) return "veil_off";
   if (!enabled || !autoProtect) return "off";
   if (!connected) return "engine";
   return available ? "protected" : "attention";
@@ -26,6 +34,7 @@ const STATUS_TEXT: Record<SettingsStatus, { title: string; body: string }> = {
   attention: { title: "Needs attention", body: "Veil can't protect Go Live right now." },
   off: { title: "Auto-protect is off", body: "Go Live streams aren't swapped to Veil's protected window." },
   engine: { title: "Veil isn't running", body: "Open Veil to start protection." },
+  veil_off: { title: "Veil is off", body: "Go Live shares your screen as it is, without protection. Open Veil to turn it back on." },
 };
 
 export function SettingsPage({ client }: { client: VeilClient }) {
@@ -35,7 +44,13 @@ export function SettingsPage({ client }: { client: VeilClient }) {
   const status = useStatus(client);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const s = settingsStatus(config.enabled, config.discord.autoProtect, connection === "connected", runtime.protectionAvailable);
+  const s = settingsStatus(
+    config.enabled,
+    config.discord.autoProtect,
+    connection === "connected",
+    runtime.protectionAvailable,
+    connection === "off",
+  );
   const text = STATUS_TEXT[s];
 
   const toggle = async (flip: (d: typeof config) => void) => {

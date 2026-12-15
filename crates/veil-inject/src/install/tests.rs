@@ -731,6 +731,53 @@ fn update_leaves_an_engine_that_started_a_session_during_the_copy() {
 }
 
 #[test]
+fn installing_turns_veil_on_and_an_update_leaves_it_off() {
+    let sb = Sandbox::new();
+    sb.fx.install(DiscordChannel::Stable, "1.0.1");
+    let reg = MemoryRegistry::default();
+    let procs = FakeProcesses::default();
+    let host = Host {
+        registry: &reg,
+        processes: &procs,
+    };
+    install(&sb.target, host, &sb.bundle, &opts(), &mut no_progress()).unwrap();
+    let off = sb.target.off_marker_path();
+    assert_eq!(off, sb.target.local_dir.join("off.json"));
+
+    // Turned off: an update keeps it that way (its engine start exits at once).
+    fs::write(&off, br#"{"since":1765000000000}"#).unwrap();
+    update(
+        &sb.target,
+        host,
+        &sb.bundle,
+        &update_opts(),
+        &|| EngineActivity::Idle,
+        &mut no_progress(),
+    )
+    .unwrap();
+    assert!(off.exists());
+
+    // Installing again is asking for Veil: it's on.
+    install(&sb.target, host, &sb.bundle, &opts(), &mut no_progress()).unwrap();
+    assert!(!off.exists());
+
+    // Uninstalling, even keeping the files, leaves no marker behind.
+    fs::write(&off, b"{}").unwrap();
+    let report = uninstall(
+        &sb.target,
+        host,
+        UninstallOptions {
+            keep_files: true,
+            purge_settings: false,
+        },
+        &mut no_progress(),
+    )
+    .unwrap();
+    assert!(!off.exists());
+    assert!(report.removed.contains(&off));
+}
+
+#[test]
 fn update_needs_an_installed_copy_that_isnt_a_dev_install() {
     let sb = Sandbox::new();
     let reg = MemoryRegistry::default();
