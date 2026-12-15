@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { MockEngine } from "@/engine/mock";
 import { createMockHost, type MockHost } from "@/engine/mockHost";
 import { askTurnOff, onAskTurnOff, turnVeilOff, turnVeilOn } from "@/lib/power";
@@ -7,7 +7,7 @@ import { VeilStore } from "@/store/store";
 let engine: MockEngine;
 let store: VeilStore;
 let host: MockHost;
-let turnOff: ReturnType<typeof vi.fn>;
+let turnOff: Mock<() => void>;
 
 beforeEach(async () => {
   vi.useFakeTimers();
